@@ -1,0 +1,31 @@
+# --- Secrets : ne jamais versionner ---
+# Mot de passe du Vault
+.vault_pass
+.vault_pass.txt
+vault_pass*
+*.vault_pass
+
+# Clés privées SSH et certificats privés
+id_*
+!id_*.pub
+*.pem
+*.key
+*_rsa
+*_ed25519
+keys/
+
+# Fichiers de secrets NON chiffrés (seul vault.yml chiffré et vault.example.yml sont versionnés)
+*.dec
+*.decrypted
+*.clear.yml
+vault.clear.yml
+vault.plain.yml
+
+# --- Ansible ---
+*.retry
+
+# --- Divers ---
+.DS_Store
+Thumbs.db
+*.swp
+*.log

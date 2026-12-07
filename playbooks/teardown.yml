@@ -1,0 +1,6 @@
+---
+# Suppression des ressources applicatives. Les volumes sont conservés par défaut ;
+# leur effacement exigera une variable explicite (ex. -e delete_data=true).
+- name: Suppression des ressources du projet
+  hosts: app
+  tasks: []

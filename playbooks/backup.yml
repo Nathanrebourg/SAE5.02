@@ -1,0 +1,5 @@
+---
+# Déclenchement manuel d'une sauvegarde (à implémenter avec le rôle backup).
+- name: Sauvegarde manuelle de la base SQLite
+  hosts: app
+  tasks: []

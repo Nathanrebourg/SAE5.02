@@ -1,0 +1,22 @@
+---
+# Déploiement complet de NRclip (les VM sont créées vierges à l'avance : Linux + SSH).
+# Les rôles sont appliqués dans l'ordre d'exécution du cahier des charges.
+# À affiner au fil de l'implémentation de chaque rôle.
+
+- name: Préparation des machines (comptes, clés SSH, pare-feu)
+  hosts: all
+  roles:
+    - common
+
+- name: Installation de Docker et déploiement de NRclip sur VM-app
+  hosts: app
+  roles:
+    - docker
+    - streamers
+    - nrclip_app
+    - reverse_proxy
+
+- name: Sauvegarde (préparation de VM-backup et tâche planifiée sur VM-app)
+  hosts: all
+  roles:
+    - backup

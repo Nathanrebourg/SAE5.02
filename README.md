@@ -8,7 +8,7 @@ Déploiement automatisé et sécurisé de **NRclip** avec Ansible : VM Linux, Do
 
 | Élément | Détail |
 |---|---|
-| Nœud de contrôle | Poste avec Ansible (à confirmer) |
+| Nœud de contrôle | WSL2 (Ubuntu) sur le PC Windows, qui héberge aussi les VM |
 | VM-app | Linux, 4 vCPU, 8 Go RAM, 40 Go disque, Docker Engine |
 | VM-backup | Linux, 1 vCPU, 1 Go RAM, 10 Go disque |
 | Conteneurs sur VM-app | `nrclip-web`, `nrclip-worker-1`, `nrclip-worker-2`, `nrclip-nginx` |

@@ -1,0 +1,5 @@
+---
+# Restauration d'une sauvegarde sélectionnée (à implémenter avec le rôle backup).
+- name: Restauration d'une sauvegarde
+  hosts: app
+  tasks: []

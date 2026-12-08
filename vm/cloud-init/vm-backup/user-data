@@ -1,0 +1,27 @@
+#cloud-config
+hostname: vm-backup
+fqdn: vm-backup
+manage_etc_hosts: true
+users:
+  - name: nathan
+    gecos: Nathan (Ansible)
+    shell: /bin/bash
+    groups: [adm, sudo]
+    lock_passwd: false
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPDdcz+Bce4nGuKhJqwhwUZWfB5STvOacSvio/ZDH1vC nrclip-ansible
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILUnvaM/foL6jEz3dBwRGuUxi3r2CBRPMEobptShA8+8 nrclip-ansible-wsl
+ssh_pwauth: false
+disable_root: true
+package_update: false
+packages:
+  - openssh-server
+write_files:
+  - path: /etc/sudoers.d/nathan
+    owner: root:root
+    permissions: '0440'
+    content: |
+      nathan ALL=(ALL) NOPASSWD:ALL
+runcmd:
+  - [systemctl, enable, --now, ssh]
+timezone: Europe/Paris

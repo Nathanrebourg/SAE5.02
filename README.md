@@ -217,6 +217,52 @@ Le Mac (nœud de contrôle de la démo) n'est pas sur le réseau local du PC qui
 
 Vérification rapide depuis le Mac : `ping 192.168.1.200`, puis `ansible all -m ping`.
 
+#### Procédure réalisée (8 décembre 2026)
+
+Tailnet : `nathanreb69@gmail.com` ; appareils concernés : **`nathan`** (PC Windows, 100.111.199.54) et **`macbook-air-de-nathan-2`** (Mac, 100.97.67.62).
+
+**1. Annoncer les routes depuis le PC (PowerShell)**
+
+```powershell
+tailscale status                                                         # Tailscale connecté, PC « nathan » en ligne
+tailscale set --advertise-routes=192.168.1.200/32,192.168.1.201/32
+tailscale debug prefs | Select-String -Context 0,3 AdvertiseRoutes        # vérifie les 2 routes annoncées
+```
+
+Seules les deux IP des VM sont annoncées (pas tout le `192.168.1.0/24`), ce qui évite un conflit avec le réseau local du Mac, lui aussi en `192.168.1.0/24` mais derrière une autre box.
+
+**2. Approuver les routes dans la console d'administration**
+
+1. Ouvrir <https://login.tailscale.com/admin/machines>.
+2. Sur la ligne de la machine **`nathan`** (le **PC Windows**) : **« … »** → **Edit route settings…**
+3. Cocher **192.168.1.200/32** et **192.168.1.201/32**, puis **Save**.
+
+> ⚠️ Piège rencontré : il faut choisir le **PC `nathan`**, pas le Mac (`macbook-air-de-nathan-2`). C'est le PC qui annonce les routes.
+
+Vérification (sur le Mac) : `tailscale status --json` doit montrer, pour le pair `Nathan`, `PrimaryRoutes` = `192.168.1.200/32` et `192.168.1.201/32`.
+
+**3. Accepter les routes sur le Mac**
+
+```bash
+tailscale up --accept-routes          # démarre Tailscale et accepte les routes annoncées
+route -n get 192.168.1.200            # interface : utun…  (et non en0)
+route -n get 192.168.1.201            # interface : utun…
+```
+
+**4. Transfert IP Windows**
+
+Non nécessaire : le transfert IP des interfaces Windows (`Ethernet`, `Tailscale`) est resté désactivé et SSH/Ansible fonctionnent via Tailscale (Tailscale route lui-même le trafic du sous-réseau).
+
+**5. Test de connexion depuis le Mac**
+
+```bash
+ssh -i ~/.ssh/nrclip_ed25519 -o StrictHostKeyChecking=accept-new nathan@192.168.1.200 hostname   # vm-app
+ssh -i ~/.ssh/nrclip_ed25519 -o StrictHostKeyChecking=accept-new nathan@192.168.1.201 hostname   # vm-backup
+cd ~/SAE5.02 && ansible all -m ping                                                              # pong ×2
+```
+
+Le **ping ICMP** depuis le Mac vers les VM ne répond pas à travers Tailscale, alors que **TCP (SSH 22)** passe : se fier au port 22 ou à `ansible all -m ping`, pas à `ping`.
+
 ```mermaid
 flowchart LR
   mac["Mac : Ansible"] -->|"Tailscale (chiffré)"| pc["PC Windows : subnet router Tailscale"]
@@ -227,6 +273,26 @@ flowchart LR
 ```
 
 *Cette configuration (routes, tâche planifiée) n'est pas versionnée dans ce dépôt ; elle est réalisée sur le PC et le Mac.*
+
+#### Démarrage automatique des VM au démarrage du PC
+
+La connexion automatique de Windows est activée pour l'utilisateur `natha` : une tâche planifiée **« NRclip Start VMs »** se déclenche **à l'ouverture de session, avec un délai de 30 s**. Elle exécute `C:\Users\natha\nrclip-vms\start-vms.ps1`, qui :
+
+1. attend que la box (`192.168.1.1`) réponde (maximum 3 min) ;
+2. démarre **vm-app** puis **vm-backup** en **headless** (`VBoxManage startvm <vm> --type headless`) si elles ne tournent pas déjà ;
+3. **garde-fou** : si une VM ne répond pas au ping après 4 min, la redémarre une fois (`VBoxManage controlvm <vm> reset`) ;
+4. écrit le résultat dans `C:\Users\natha\nrclip-vms\start-vms.log`.
+
+Testée le 8 décembre 2026 : VM éteintes, tâche lancée, les deux VM répondent au bout d'environ 20 s.
+
+#### Checklist avant la démo
+
+1. Allumer le PC Windows à distance avec la prise connectée.
+2. Attendre environ **3 minutes** (démarrage de Windows, connexion automatique, démarrage des VM par la tâche « NRclip Start VMs »).
+3. Sur le Mac, vérifier que Tailscale est connecté : `tailscale status` (le PC `nathan` doit apparaître en ligne).
+4. `route -n get 192.168.1.200` : l'interface doit être `utun…`.
+5. `cd ~/SAE5.02 && ansible all -m ping` : deux **pong**.
+6. En cas de problème : secours depuis **WSL2** sur le PC (réseau local), ou consulter `start-vms.log` sur le PC.
 
 ---
 

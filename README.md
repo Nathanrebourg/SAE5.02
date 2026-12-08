@@ -379,6 +379,7 @@ ansible-playbook playbooks/teardown.yml --ask-vault-pass -e delete_data=true  # 
 ### Difficultés rencontrées et solutions
 - **Infrastructure sur le PC Windows de la maison, pilotée à distance** : le laboratoire (PC, VirtualBox, VM) est chez Nathan et il y accède à distance (allumage du PC par prise connectée, Tailscale). C'est plus délicat qu'un travail en local : il faut que le PC soit allumé et connecté, et chaque changement se fait à distance. → automatisation Ansible pour limiter les manipulations manuelles, démarrage automatique des VM, nœud de secours WSL2 sur le PC.
 - **Le Mac (nœud de contrôle) n'est pas sur le même réseau que les VM** → Tailscale avec le PC Windows en *subnet router* (voir [Accès distant Tailscale](#accès-distant-tailscale)) ; WSL2 conservé en secours.
+- **VirtualBox avec Hyper-V actif sur le PC Windows** : lors de la mise en place, **vm-app s'est bloquée au premier démarrage** (Docker Desktop utilise Hyper-V). → VM débloquée avec `VBoxManage controlvm vm-app reset`.
 - **Application dimensionnée pour 18 Go de RAM alors que vm-app n'en a que 8** → profil de démonstration (fonctions lourdes désactivées) et limites de ressources par conteneur (web 2 Go, worker 1,5 Go).
 - **Application conçue pour un PC Windows** (chemins `C:/Users/…`, scripts PowerShell) → l'infrastructure remplace les chemins par des dossiers Linux.
 - **Le Vault d'exemple était chargé comme de vraies variables** (il était dans `group_vars/all/`) → déplacé dans `examples/` : un secret factice ne peut plus être utilisé par erreur.

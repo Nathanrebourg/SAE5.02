@@ -10,7 +10,7 @@ Comportement prévu :
 2. créer `{{ streamers_base_dir }}/<name>/` et y générer `monitored_channels.json` (`{"channels": ["<channel>"]}`) : ce fichier sera monté dans le conteneur `nrclip-worker-<name>` sur `/data/monitored_channels.json` pour que **chaque worker ne surveille que sa chaîne** ;
 3. si `streamers_remove_orphans` est vrai : supprimer le conteneur et le dossier des streamers retirés de la liste.
 
-> Pourquoi ce fichier ? Dans l'application, le worker lit sa liste de chaînes dans `/data/monitored_channels.json` (initialisé depuis `CHANNEL_NAMES` seulement s'il n'existe pas ; `shared/shared/config.py` du dépôt `highlyo`, fonction `load_monitored_channels`). Tous les workers partageant le même volume `/data`, sans ce fichier propre à chaque worker ils surveilleraient tous la même liste. **À CONFIRMER (C6) — à valider par un test** : la modification de la liste depuis `/admin` ne sera pas répercutée sur les workers.
+> Pourquoi ce fichier ? Dans l'application, le worker lit sa liste de chaînes dans `/data/monitored_channels.json` (initialisé depuis `CHANNEL_NAMES` seulement s'il n'existe pas ; `shared/shared/config.py` du dépôt `highlyo`, fonction `load_monitored_channels`). Tous les workers partageant le même volume `/data`, sans ce fichier propre à chaque worker ils surveilleraient tous la même liste. **Décision** : la liste des streamers est gérée **uniquement** par la variable Ansible `streamers` (source de vérité) ; la page `/admin` de l'application ne sert plus à ajouter ou retirer des chaînes surveillées. Le fichier propre à chaque worker garantit qu'un worker ne surveille que sa chaîne, même si plusieurs workers partagent le volume `/data`.
 
 ## Variables
 | Variable | Défaut | Rôle |
@@ -26,10 +26,8 @@ Comportement prévu :
 ## Exemple
 ```yaml
 streamers:
-  - name: streamer1
-    channel: chaine_exemple_1
-  - name: streamer2
-    channel: chaine_exemple_2
+  - name: anyme          # conteneur nrclip-worker-anyme
+    channel: anyme023    # login Twitch d'Anyme
 ```
 
 ## Idempotence et tests prévus

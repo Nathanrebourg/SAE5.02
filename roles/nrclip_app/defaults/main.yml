@@ -14,6 +14,8 @@ nrclip_app_videos_dir: "{{ nrclip_app_base_dir }}/videos"
 # --- Code de l'application (dépôt privé) ---
 nrclip_app_repo_url: git@github.com:Nathanrebourg/highlyo.git
 nrclip_app_repo_version: main
+# Clé de déploiement en lecture seule, lue dans le Vault (voir examples/vault.example.yml)
+nrclip_app_deploy_key_path: /root/.ssh/nrclip_deploy_ed25519
 
 # --- Conteneurs ---
 nrclip_app_data_volume: nrclip_data
@@ -23,16 +25,19 @@ nrclip_app_web_port: 8000
 nrclip_app_web_bind: 127.0.0.1
 nrclip_app_worker_prefix: nrclip-worker
 
-# --- Limites de ressources (vm-app : 8 Go de RAM, 4 vCPU) ---
+# --- Limites de ressources (vm-app : 8 Go de RAM, 4 vCPU) — validées ---
 nrclip_app_web_memory: 2g
 nrclip_app_web_cpus: 1.5
 nrclip_app_worker_memory: 1500m
 nrclip_app_worker_cpus: 1.0
 
-# --- Fonctions de l'application activées ---
-# Désactivées par défaut pour tenir dans 8 Go (valeurs d'origine : true).
-nrclip_app_music_removal_enabled: false           # Demucs
-nrclip_app_semantic_vod_selection_enabled: false  # Whisper sur VOD entières
-nrclip_app_replay_enabled: false                  # rediffusions complètes
-nrclip_app_titles_v2_enabled: false               # titres via Ollama (absent de la VM)
-nrclip_app_backup_interval_hours: 24
+# --- Profil de démonstration : fonctions non essentielles désactivées ---
+# Écrites dans le .env de l'application par le rôle. Valeurs d'origine entre parenthèses.
+nrclip_app_music_removal_enabled: false           # MUSIC_REMOVAL_ENABLED : Demucs (true)
+nrclip_app_semantic_vod_selection_enabled: false  # SEMANTIC_VOD_SELECTION_ENABLED : Whisper sur VOD entières (true)
+nrclip_app_replay_enabled: false                  # REPLAY_ENABLED : rediffusions complètes (true)
+nrclip_app_titles_v2_enabled: false               # TITLES_V2_ENABLED : titres via Ollama, absent de la VM (true)
+nrclip_app_early_shorts_enabled: false            # EARLY_SHORTS_ENABLED : shorts des clips viewers (false)
+nrclip_app_auto_vod_channels: ""                  # AUTO_VOD_CHANNELS : montages VOD automatiques ("anyme023")
+nrclip_app_youtube_upload_enabled: false          # YOUTUBE_UPLOAD_ENABLED : hors périmètre (false)
+nrclip_app_backup_interval_hours: 24              # BACKUP_INTERVAL_HOURS : sauvegarde SQLite de l'application

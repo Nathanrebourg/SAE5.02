@@ -12,7 +12,9 @@ twitch_client_id: "exemple_client_id_factice"
 twitch_client_secret: "exemple_client_secret_factice"
 session_secret: "exemple_session_secret_factice_a_remplacer"
 
-# Prévu, À CONFIRMER : clé de déploiement (lecture seule) pour cloner le dépôt privé de l'application.
+# Clé de déploiement (lecture seule) pour cloner le dépôt privé de l'application
+# Nathanrebourg/highlyo (décision validée). Clé déclarée « Deploy key » en lecture
+# seule dans les réglages GitHub du dépôt. Exemple factice :
 # nrclip_deploy_key: |
 #   -----BEGIN OPENSSH PRIVATE KEY-----
 #   (clé factice)

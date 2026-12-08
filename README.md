@@ -2,13 +2,14 @@
 
 Déploiement **automatisé et sécurisé** de **NRclip** avec **Ansible** : deux VM Ubuntu Server, Docker, un conteneur *worker* par streamer, un reverse proxy nginx en HTTPS et une sauvegarde SQLite copiée sur une seconde machine.
 
-> **État au 8 décembre 2026 : infrastructure prête, automatisation en cours.** Les VM existent et Ansible s'y connecte (voir [Prérequis des VM](#prérequis-des-vm)). Les **six rôles et les quatre playbooks sont des squelettes** : ils décrivent le comportement prévu mais n'exécutent encore aucune tâche. Chaque élément non réalisé est signalé « **NON IMPLÉMENTÉ** » ; les points à valider par l'auteur sont marqués « **À CONFIRMER (Cn)** ».
+> **État au 8 décembre 2026 : infrastructure prête, automatisation en cours.** Les VM existent et Ansible s'y connecte (voir [Prérequis des VM](#prérequis-des-vm)). Les **six rôles et les quatre playbooks sont des squelettes** : ils décrivent le comportement prévu mais n'exécutent encore aucune tâche. Chaque élément non réalisé est signalé « **NON IMPLÉMENTÉ** » ; les décisions de conception validées sont indiquées « **décision validée** ».
 
 ## Sommaire
 1. [Présentation, besoin et problématique](#1-présentation-besoin-et-problématique)
 2. [Périmètre](#2-périmètre)
 3. [Architecture](#3-architecture)
    - [Prérequis des VM](#prérequis-des-vm)
+   - [Accès distant Tailscale](#accès-distant-tailscale)
 4. [Automatisation Ansible](#4-automatisation-ansible)
 5. [Lancement](#5-lancement)
 6. [Choix techniques](#6-choix-techniques)
@@ -52,9 +53,9 @@ Déploiement **automatisé et sécurisé** de **NRclip** avec **Ansible** : deux
 | **Simplifications / évolutions abandonnées** | Pas de Docker Desktop, WSL2 pour Docker ni scripts PowerShell : remplacés par Linux + Ansible | décidé |
 | | Pas de *Tailscale serve* pour le HTTPS de l'application : remplacé par nginx. (Tailscale reste utilisé pour joindre les VM depuis le Mac, voir §3.) | décidé |
 | | Un conteneur worker **par streamer** (l'application d'origine a un seul worker pour toutes les chaînes) | décidé |
-| | Fonctions lourdes de l'application désactivées pour tenir dans 8 Go de RAM : suppression de musique (Demucs), transcription Whisper des VOD entières, rediffusions complètes, titres via Ollama | **À CONFIRMER (C1)** |
-| | Upload YouTube automatique et paiement Stripe : hors périmètre (désactivés par défaut dans l'application, abonnement fictif sans clé Stripe) | **À CONFIRMER (C8)** |
-| | Haute disponibilité, supervision, CI : non prévus | **À CONFIRMER (C9)** (liste complète des abandons/évolutions à valider) |
+| | **Profil de démonstration** : fonctions non essentielles désactivées pour économiser la RAM (Demucs, Whisper sur VOD entières, rediffusions complètes, titres via Ollama, shorts des clips viewers, montages VOD automatiques) — variables `nrclip_app_*_enabled` du rôle `nrclip_app` | décidé (décision validée) |
+| | Upload YouTube automatique et paiement Stripe : **hors périmètre** (désactivés par défaut dans l'application : `YOUTUBE_UPLOAD_ENABLED=false`, clés Stripe vides) | décidé (décision validée) |
+| | Haute disponibilité, supervision centralisée, CI pour les rôles Ansible : non prévus | non prévu |
 
 ---
 
@@ -70,7 +71,7 @@ Déploiement **automatisé et sécurisé** de **NRclip** avec **Ansible** : deux
 | **vm-app** | Docker + application NRclip + nginx | 4 vCPU, 8 Go, 40 Go | `192.168.1.200` |
 | **vm-backup** | Reçoit les copies des sauvegardes | 1 vCPU, 1 Go, 10 Go | `192.168.1.201` |
 
-Les deux VM sont en **mode pont** (même réseau que le PC) avec une IP fixe ; Ubuntu Server 24.04 LTS, utilisateur `nathan`, clé `~/.ssh/nrclip_ed25519`, `sudo` sans mot de passe. L'accès depuis le Mac se fait par Tailscale (aucun port ouvert vers Internet). **À CONFIRMER (C10)** : la configuration Tailscale (routes approuvées, démarrage automatique des VM) n'est pas versionnée dans ce dépôt, elle est à documenter précisément.
+Les deux VM sont en **mode pont** (même réseau que le PC) avec une IP fixe ; Ubuntu Server 24.04 LTS, utilisateur `nathan`, clé `~/.ssh/nrclip_ed25519`, `sudo` sans mot de passe. L'accès depuis le Mac se fait par Tailscale (aucun port ouvert vers Internet). Le détail est dans [Accès distant Tailscale](#accès-distant-tailscale).
 
 ### Conteneurs (sur vm-app)
 
@@ -78,7 +79,7 @@ Les deux VM sont en **mode pont** (même réseau que le PC) avec une IP fixe ; U
 |---|---|---|---|
 | `nrclip-nginx` | reverse proxy HTTPS, **seul point d'entrée** | **80** (redirige vers 443) et **443** publiés | `infra_nrclip` |
 | `nrclip-web` | application web FastAPI (interface, comptes, admin, API) | 8000, publié sur `127.0.0.1` seulement | `infra_nrclip` |
-| `nrclip-worker-<name>` (un par streamer, ex. `nrclip-worker-streamer1`) | surveille **une** chaîne Twitch : capture du live, détection, extraction des clips | aucun | `infra_nrclip` |
+| `nrclip-worker-<name>` (un par streamer, pour la démo `nrclip-worker-anyme`) | surveille **une** chaîne Twitch : capture du live, détection, extraction des clips | aucun | `infra_nrclip` |
 
 - **Réseau Docker** : `infra_nrclip`, `192.168.200.0/24`, interne à vm-app (`inventory/group_vars/all/vars.yml`).
 - **Volumes et dossiers** (prévus) :
@@ -105,8 +106,8 @@ flowchart LR
       subgraph NET["réseau Docker infra_nrclip 192.168.200.0/24"]
         nginx["nrclip-nginx : 80 et 443"]
         web["nrclip-web : 8000"]
-        w1["nrclip-worker-streamer1"]
-        w2["nrclip-worker-streamer2"]
+        w1["nrclip-worker-anyme"]
+        w2["nrclip-worker-&lt;autre&gt; (optionnel)"]
       end
       data[("volume nrclip_data : /data/db.sqlite3, WAL")]
       bk[("/opt/nrclip/backups")]
@@ -194,13 +195,38 @@ Démarrage / arrêt (sans interface graphique) :
 
 ### Test de connexion
 
-Depuis la racine du dépôt, sur le nœud de contrôle (qui doit être sur le même réseau local que les VM) :
+Depuis la racine du dépôt, sur le nœud de contrôle. Deux cas : **WSL2 sur le PC**, qui doit être sur le même réseau local que les VM ; **Mac**, qui joint les VM par Tailscale (voir [Accès distant Tailscale](#accès-distant-tailscale)) :
 
 ```bash
 ansible all -m ping                        # pong sur vm-app et vm-backup
 ansible all -m command -a hostname         # vm-app / vm-backup
 ansible all -b -m command -a whoami        # root (sudo sans mot de passe)
 ```
+
+---
+
+### Accès distant Tailscale
+
+Le Mac (nœud de contrôle de la démo) n'est pas sur le réseau local du PC qui héberge les VM. L'accès passe par **Tailscale**, un réseau privé chiffré (VPN *mesh* basé sur WireGuard) :
+
+- Le **PC Windows** est configuré en **subnet router** : il annonce uniquement les routes `192.168.1.200/32` (vm-app) et `192.168.1.201/32` (vm-backup), par exemple `tailscale set --advertise-routes=192.168.1.200/32,192.168.1.201/32`. Ces routes doivent être **approuvées** dans la console d'administration Tailscale.
+- Le **Mac** est connecté au même *tailnet* et **accepte les routes** annoncées (`tailscale set --accept-routes`, activé par défaut sur macOS). Il joint alors les VM directement par leur IP `192.168.1.200` / `192.168.1.201`, sans modification de l'inventaire.
+- Aucun port n'est ouvert sur la box vers Internet : Tailscale établit la connexion sortante.
+- **Démarrage automatique des VM** : une **tâche planifiée** Windows démarre les deux VM au démarrage du PC (`VBoxManage startvm vm-app --type headless`, idem `vm-backup`).
+- **Secours** : lancer Ansible depuis **WSL2** sur le PC, directement sur le réseau local.
+
+Vérification rapide depuis le Mac : `ping 192.168.1.200`, puis `ansible all -m ping`.
+
+```mermaid
+flowchart LR
+  mac["Mac : Ansible"] -->|"Tailscale (chiffré)"| pc["PC Windows : subnet router Tailscale"]
+  pc -->|"192.168.1.200/32"| a["vm-app"]
+  pc -->|"192.168.1.201/32"| b["vm-backup"]
+  wsl["WSL2 sur le PC (secours)"] -->|"LAN"| a
+  wsl -->|"LAN"| b
+```
+
+*Cette configuration (routes, tâche planifiée) n'est pas versionnée dans ce dépôt ; elle est réalisée sur le PC et le Mac.*
 
 ---
 
@@ -253,7 +279,7 @@ ansible all -b -m command -a whoami        # root (sudo sans mot de passe)
 | `delete_data` (`false`) | idem, ou `-e delete_data=true` | effacement des données par `teardown.yml` |
 | `nrclip_app_repo_version` | `roles/nrclip_app/defaults/main.yml` | version de l'application déployée |
 | `nrclip_app_*_memory`, `nrclip_app_*_cpus` | idem | limites de ressources des conteneurs |
-| `nrclip_app_music_removal_enabled` et autres fonctions | idem | active/désactive les fonctions lourdes (**À CONFIRMER (C1)**) |
+| `nrclip_app_music_removal_enabled`, `nrclip_app_semantic_vod_selection_enabled`, `nrclip_app_replay_enabled`, `nrclip_app_titles_v2_enabled`, `nrclip_app_early_shorts_enabled`, `nrclip_app_auto_vod_channels` | idem | profil de démonstration : toutes à `false` (ou vide) pour économiser la RAM (décision validée) |
 | `reverse_proxy_tls_mode`, `reverse_proxy_server_name` | `roles/reverse_proxy/defaults/main.yml` | certificat auto-signé ou fourni, nom du serveur |
 | `backup_cron_hour`, `backup_cron_minute` | `roles/backup/defaults/main.yml` | heure de la copie |
 
@@ -276,7 +302,7 @@ ansible-vault edit inventory/group_vars/all/vault.yml    # modifier
 ansible-vault view inventory/group_vars/all/vault.yml    # lire
 ```
 
-Le **mot de passe du Vault n'est jamais versionné** (`.gitignore` exclut `.vault_pass*`) : on le saisit avec `--ask-vault-pass` ou on le met dans un fichier local référencé par `vault_password_file` dans `ansible.cfg` (ligne commentée). Le modèle factice est volontairement **hors** de `group_vars/` pour qu'Ansible ne le charge jamais comme de vraies variables. Les tâches qui manipulent ces valeurs utiliseront `no_log: true`. Une clé de déploiement pour le dépôt privé de l'application est envisagée (**À CONFIRMER (C3)**).
+Le **mot de passe du Vault n'est jamais versionné** (`.gitignore` exclut `.vault_pass*`) : on le saisit avec `--ask-vault-pass` ou on le met dans un fichier local référencé par `vault_password_file` dans `ansible.cfg` (ligne commentée). Le modèle factice est volontairement **hors** de `group_vars/` pour qu'Ansible ne le charge jamais comme de vraies variables. Les tâches qui manipulent ces valeurs utiliseront `no_log: true`. Le Vault contient aussi **`nrclip_deploy_key`**, la clé de déploiement SSH **en lecture seule** qui permet à vm-app de cloner le dépôt privé de l'application `Nathanrebourg/highlyo` (décision validée).
 
 ### Idempotence
 
@@ -288,7 +314,7 @@ Principe : utiliser des **modules déclaratifs** (`apt`, `template`, `file`, `uf
 
 > Les commandes de déploiement ci-dessous correspondent au comportement **prévu** ; seul le test de connexion fonctionne aujourd'hui.
 
-**Prérequis sur le nœud de contrôle (Mac)** : Ansible ≥ 2.15, Tailscale connecté (route vers `192.168.1.200` et `192.168.1.201` annoncée par le PC), clé `~/.ssh/nrclip_ed25519`, clés d'hôte des VM dans `known_hosts`. Le PC Windows doit être allumé (les VM démarrent avec lui). **Secours** : lancer les mêmes commandes depuis WSL2 sur le PC, sur le réseau local. **À CONFIRMER (C7)** : chaînes Twitch réelles et identifiants Twitch à utiliser pour la démo.
+**Prérequis sur le nœud de contrôle (Mac)** : Ansible ≥ 2.15, Tailscale connecté (route vers `192.168.1.200` et `192.168.1.201` annoncée par le PC), clé `~/.ssh/nrclip_ed25519`, clés d'hôte des VM dans `known_hosts`. Le PC Windows doit être allumé (les VM démarrent avec lui). **Secours** : lancer les mêmes commandes depuis WSL2 sur le PC, sur le réseau local. Streamer de la démo : **Anyme**, login Twitch `anyme023` (vérifié : [twitch.tv/anyme023](https://www.twitch.tv/anyme023)), défini dans `streamers`.
 
 ```bash
 git clone https://github.com/Nathanrebourg/SAE5.02.git && cd SAE5.02
@@ -337,12 +363,13 @@ ansible-playbook playbooks/teardown.yml --ask-vault-pass -e delete_data=true  # 
 | **Docker / conteneurs** | l'application fournit déjà des Dockerfile ; isolation, limites de ressources, déploiement reproductible |
 | **Un worker par streamer** | isolation (un streamer en difficulté n'arrête pas les autres), limites de ressources par conteneur, ajout/retrait par simple variable. Contrepartie : plus de mémoire (voir limites) |
 | **nginx en reverse proxy HTTPS** | l'application exige HTTPS (cookie de session `https_only`) et n'a pas de proxy ; nginx centralise TLS et n'expose que 80/443 ; `nrclip-web` n'écoute que sur `127.0.0.1` |
-| **Certificat auto-signé (prévu)** | pas de nom de domaine public ; suffisant pour un réseau privé (**À CONFIRMER (C4)**) |
+| **Certificat auto-signé (prévu)** | pas de nom de domaine public ; suffisant pour un réseau privé ; `server_name` = IP de vm-app (décision validée) |
 | **SQLite conservée** | choix de l'application, non modifié ; sauvegardes via l'API de sauvegarde en ligne de SQLite (copie cohérente, contrairement à une copie du fichier ouvert) |
 | **Sauvegarde : application + rsync/SSH** | on réutilise la sauvegarde quotidienne de l'application (rétention incluse) et on ajoute seulement le transfert hors machine ; rsync ne recopie que le nouveau |
 | **Ansible Vault** | secrets chiffrés dans un dépôt public ; modèle factice fourni dans `examples/` |
 | **Pare-feu UFW + SSH par clé** | surface minimale : 22, 80, 443 sur vm-app, 22 sur vm-backup (limite : voir plus bas pour Docker) |
 | **Nœud de contrôle : Mac via Tailscale** | le Mac est sur un autre réseau que les VM ; le PC Windows annonce les deux IP des VM (*subnet router*) : aucun port n'est ouvert vers Internet. WSL2 sur le PC reste le plan de secours sur le réseau local |
+| **Profil de démonstration** (fonctions lourdes désactivées) | l'application d'origine est dimensionnée pour un PC de 32 Go (limites 18 Go + 6 Go) ; vm-app n'a que 8 Go : on garde la détection des lives et la préparation des clips, et on coupe le reste |
 | **Collections `community.docker`, `ansible.posix`…** (`requirements.yml`) | modules maintenus pour Docker, UFW, certificats, rsync plutôt que des commandes shell |
 
 ---
@@ -350,24 +377,25 @@ ansible-playbook playbooks/teardown.yml --ask-vault-pass -e delete_data=true  # 
 ## 7. Difficultés et limites
 
 ### Difficultés rencontrées et solutions
-- **Le Mac n'est pas sur le même réseau que les VM** → Tailscale avec le PC Windows en *subnet router* ; WSL2 conservé en secours.
-- **Le Vault d'exemple était chargé comme de vraies variables** (il était dans `group_vars/all/`) → déplacé dans `examples/` : un secret factice ne peut plus être utilisé par erreur. Un `vault.yml` absent fait échouer le déploiement au lieu de le faire tourner avec de fausses valeurs.
-- **Application conçue pour un PC Windows** (chemins `C:/Users/…`, scripts PowerShell, limites de 18 Go + 6 Go de RAM) → l'infrastructure remplace les chemins par des dossiers Linux et prévoit des limites adaptées.
+- **Infrastructure sur le PC Windows de la maison, pilotée à distance** : le laboratoire (PC, VirtualBox, VM) est chez Nathan et il y accède à distance (allumage du PC par prise connectée, Tailscale). C'est plus délicat qu'un travail en local : il faut que le PC soit allumé et connecté, et chaque changement se fait à distance. → automatisation Ansible pour limiter les manipulations manuelles, démarrage automatique des VM, nœud de secours WSL2 sur le PC.
+- **Le Mac (nœud de contrôle) n'est pas sur le même réseau que les VM** → Tailscale avec le PC Windows en *subnet router* (voir [Accès distant Tailscale](#accès-distant-tailscale)) ; WSL2 conservé en secours.
+- **Application dimensionnée pour 18 Go de RAM alors que vm-app n'en a que 8** → profil de démonstration (fonctions lourdes désactivées) et limites de ressources par conteneur (web 2 Go, worker 1,5 Go).
+- **Application conçue pour un PC Windows** (chemins `C:/Users/…`, scripts PowerShell) → l'infrastructure remplace les chemins par des dossiers Linux.
+- **Le Vault d'exemple était chargé comme de vraies variables** (il était dans `group_vars/all/`) → déplacé dans `examples/` : un secret factice ne peut plus être utilisé par erreur.
 - **Squelettes `ansible-galaxy` bruts** (métadonnées par défaut, documentation anglaise) → rôles documentés et `meta/main.yml` nettoyés.
-- *À compléter par l'auteur avec les difficultés réellement rencontrées pendant l'installation des VM et du réseau* (**À CONFIRMER (C9)**).
 
 ### Limites identifiées
 - **Rôles non implémentés** : aujourd'hui seule l'infrastructure (VM, inventaire, connexion) est prête.
-- **Mémoire** : l'application d'origine réserve jusqu'à 18 Go (worker) + 6 Go (web) ; vm-app n'a que 8 Go. D'où les fonctions lourdes désactivées et des limites réduites par conteneur (**À CONFIRMER (C1, C2)**). Chaque worker supplémentaire consomme de la mémoire.
-- **Un worker par streamer vs l'application** : l'application surveille normalement toutes les chaînes dans un seul worker et lit sa liste dans `/data/monitored_channels.json`. Avec plusieurs workers sur le même volume, il faut un fichier propre à chaque worker (monté par Ansible) ; l'édition de la liste depuis `/admin` ne sera plus répercutée sur les workers. Certaines tâches globales de l'application (sauvegarde quotidienne, surveillance des VOD) tournent dans **chaque** worker. **À CONFIRMER (C6)** : comportement à valider par un essai.
+- **Mémoire** : l'application d'origine réserve jusqu'à 18 Go (worker) + 6 Go (web) ; vm-app n'a que 8 Go. D'où le profil de démonstration (fonctions lourdes désactivées) et des limites réduites par conteneur, validées : web 2 Go / 1,5 CPU, worker 1,5 Go / 1 CPU. Chaque worker supplémentaire consomme de la mémoire.
+- **Un worker par streamer vs l'application** : l'application surveille normalement toutes les chaînes dans un seul worker et lit sa liste dans `/data/monitored_channels.json`. Avec plusieurs workers sur le même volume, il faut un fichier propre à chaque worker (monté par Ansible) ; l'édition de la liste depuis `/admin` ne sera plus répercutée sur les workers. Certaines tâches globales de l'application (sauvegarde quotidienne, surveillance des VOD) tournent dans **chaque** worker. **Décision** : la liste des streamers est gérée uniquement par la variable Ansible `streamers` (plus par `/admin`). Le comportement réel (fichier par worker, tâches globales dupliquées) reste à **vérifier lors de l'implémentation**.
 - **SQLite partagée** entre le web et plusieurs workers : un seul écrivain à la fois (mode WAL, délai d'attente de 5 s configuré par l'application) ; risque de verrouillage en charge.
 - **Sauvegarde sur le même PC physique** : vm-backup est une VM du même PC et du même disque ; cela protège d'une erreur logicielle, pas de la panne ou du vol du PC. Une copie externe serait nécessaire.
 - **Docker contourne UFW** pour les ports publiés : seul nginx (80/443) est publié sur le réseau ; `nrclip-web` est lié à `127.0.0.1`.
-- **Certificat auto-signé** : avertissement du navigateur (**C4**).
+- **Certificat auto-signé** : avertissement du navigateur à accepter une fois.
 - **Dépendance au PC domestique et à Tailscale** : si le PC est éteint, ou si Tailscale est coupé (côté PC ou côté Mac), les VM sont injoignables depuis le Mac et la démonstration est impossible (repli : WSL2 sur le PC, réseau local). Le démarrage automatique des VM au démarrage du PC réduit le risque, sans l'éliminer.
-- **Première construction des images longue** et dépendante d'Internet (PyTorch CPU, Docker Hub, GitHub) ; **dépôt applicatif privé** : une clé de déploiement est nécessaire (**C3**).
+- **Première construction des images longue** et dépendante d'Internet (PyTorch CPU, Docker Hub, GitHub) ; **dépôt applicatif privé** : la clé de déploiement en lecture seule stockée dans le Vault est nécessaire.
 - **Pas de tests automatisés** ni de supervision pour l'instant (seulement `ansible-lint` et `--syntax-check`) ; l'état d'`ansible-lint` est suivi à chaque modification.
-- **Titres générés par Ollama** : le service n'existe pas sur la VM ; la fonction est donc désactivée (**C1**).
+- **Titres générés par Ollama** : le service n'existe pas sur la VM ; la fonction est donc désactivée (profil de démonstration).
 
 ---
 

@@ -7,7 +7,7 @@ Déployer l'application NRclip sur vm-app : le **code** (dépôt privé `Nathanr
 
 Comportement prévu :
 1. créer les dossiers (`nrclip_app_base_dir` et sous-dossiers `backups`, `vods`, `assets`, `videos`) ;
-2. cloner `nrclip_app_repo_url` à la version `nrclip_app_repo_version` avec une clé de déploiement lecture seule (À CONFIRMER, voir ci-dessous) ;
+2. cloner `nrclip_app_repo_url` à la version `nrclip_app_repo_version` avec une clé de déploiement en lecture seule stockée dans le Vault ;
 3. générer `.env` depuis un modèle Jinja2 (`templates/env.j2`), droits `0600`, avec les secrets du Vault : `twitch_client_id`, `twitch_client_secret`, `session_secret` ; une tâche `no_log: true` évite d'afficher ces valeurs ;
 4. créer le réseau `{{ docker_network_name }}` (`{{ docker_network_subnet }}`) et le volume `nrclip_data` ;
 5. construire les images `web` et `worker` à partir des Dockerfile du dépôt (`web/Dockerfile`, `worker/Dockerfile`) ;
@@ -36,9 +36,10 @@ Différences voulues avec le `docker-compose.yml` d'origine : chemins Linux (l'o
 
 Variables du projet utilisées : `streamers`, `docker_network_name`, `docker_network_subnet`, `backup_retention_days`. Secrets (Vault) : `twitch_client_id`, `twitch_client_secret`, `session_secret`.
 
-**À CONFIRMER (C3)** : accès au dépôt privé — clé de déploiement lecture seule stockée dans le Vault (`nrclip_deploy_key`, prévue en commentaire dans `examples/vault.example.yml`) ou autre méthode.
-**À CONFIRMER (C1)** : désactivation de Demucs, de Whisper sur VOD entières, des rediffusions complètes et des titres Ollama pour la démo (valeurs d'origine : activés).
-**À CONFIRMER (C2)** : les limites mémoire/CPU sont des propositions à ajuster après un essai réel sur la VM de 8 Go.
+**Décisions validées** :
+- accès au dépôt privé : **clé de déploiement en lecture seule** (`nrclip_deploy_key` dans le Vault, modèle dans `examples/vault.example.yml`), écrite sur vm-app dans `nrclip_app_deploy_key_path` (droits `0600`, tâche `no_log: true`) ;
+- **profil de démonstration** : toutes les fonctions non essentielles sont désactivées pour économiser la RAM (Demucs, Whisper sur VOD entières, rediffusions complètes, titres Ollama, shorts des clips viewers, montages VOD automatiques, upload YouTube) ;
+- **limites** : web 2 Go / 1,5 CPU, chaque worker 1,5 Go / 1 CPU.
 
 ## Dépendances
 `docker` (moteur + SDK Python) et `streamers` (fichiers de configuration des workers). Dépendance applicative : le web et les workers partagent le volume `nrclip_data` (une seule base SQLite).

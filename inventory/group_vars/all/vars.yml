@@ -7,12 +7,13 @@
 # --- Streamers : une entrée = un worker = une chaîne Twitch ---
 # Ajouter un streamer = ajouter une ligne ici, puis relancer playbooks/deploy.yml
 # Le conteneur créé s'appelle nrclip-worker-<name>.
-# Valeurs d'exemple fictives.
+# Streamer de la démo : Anyme, login Twitch « anyme023 » (twitch.tv/anyme023).
+# Pour illustrer « un worker par streamer », décommenter une deuxième entrée :
+#   - name: streamer2
+#     channel: <login_twitch>
 streamers:
-  - name: streamer1
-    channel: chaine_exemple_1
-  - name: streamer2
-    channel: chaine_exemple_2
+  - name: anyme
+    channel: anyme023
 
 # --- Réseau Docker (interne à VM-app) ---
 docker_network_name: infra_nrclip

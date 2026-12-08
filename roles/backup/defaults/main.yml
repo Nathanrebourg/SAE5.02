@@ -5,7 +5,9 @@
 # La rétention (backup_retention_days) est dans inventory/group_vars/all/vars.yml.
 
 # --- Côté vm-backup ---
-backup_remote_user: nrclip-backup
+# Utilisateur de réception sur vm-backup : l'utilisateur existant nathan (sudo sans mot de passe),
+# pas de compte dédié. La clé de vm-app sera restreinte si besoin (option restrict= de authorized_keys).
+backup_remote_user: "{{ ansible_user }}"
 backup_remote_dir: /srv/nrclip-backups
 
 # --- Côté vm-app ---

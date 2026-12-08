@@ -6,7 +6,7 @@
 Mettre les sauvegardes **hors de vm-app**. L'application sauvegarde déjà sa base SQLite une fois par jour (`BACKUP_INTERVAL_HOURS=24`, rétention `BACKUP_RETENTION_DAYS`) dans `/data/backups`, c'est-à-dire sur le même disque que la base. Ce rôle copie ces fichiers vers vm-backup et gère leur rétention et leur restauration. Il est séparé de `nrclip_app` car il concerne deux machines (le play s'applique à `all`) et peut évoluer indépendamment de l'application.
 
 Comportement prévu, **côté vm-backup** (`'backup' in group_names`) :
-- créer l'utilisateur `backup_remote_user` et le dossier `backup_remote_dir` ;
+- utiliser l'utilisateur `nathan` déjà présent sur la VM (`backup_remote_user`) et créer le dossier `backup_remote_dir` (propriétaire `nathan`) ;
 - autoriser la clé publique de vm-app (`authorized_key`) ;
 - rétention : supprimer les fichiers `db_*.sqlite3` de plus de `backup_retention_days` jours.
 
@@ -22,7 +22,7 @@ Comportement prévu, **côté vm-backup** (`'backup' in group_names`) :
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `backup_retention_days` | `14` (`inventory/group_vars/all/vars.yml`) | rétention, côté application et côté vm-backup |
-| `backup_remote_user` | `nrclip-backup` | utilisateur de réception sur vm-backup |
+| `backup_remote_user` | `"{{ ansible_user }}"` (= `nathan`) | utilisateur de réception sur vm-backup |
 | `backup_remote_dir` | `/srv/nrclip-backups` | dossier de destination |
 | `backup_source_dir` | `/opt/nrclip/backups` | dossier source sur vm-app |
 | `backup_file_pattern` | `db_*.sqlite3` | motif des fichiers (celui de l'application) |
@@ -32,7 +32,7 @@ Comportement prévu, **côté vm-backup** (`'backup' in group_names`) :
 | `backup_verify_integrity` | `true` | vérification SQLite après copie |
 | `restore_backup_file` | *(obligatoire pour restore.yml)* | fichier à restaurer |
 
-**À CONFIRMER (C5)** : utilisateur dédié `nrclip-backup` sur vm-backup (proposé) ou utilisateur `nathan`.
+**Décision** : pas de compte dédié, on réutilise `nathan` (déjà créé par cloud-init, `sudo` sans mot de passe) pour limiter le nombre de comptes. La clé SSH de vm-app peut être restreinte dans `authorized_keys` (option `restrict`, commande forcée) si l'on veut limiter ce qu'elle peut faire.
 
 ## Dépendances
 `common` (rsync, SSH, pare-feu) ; `nrclip_app` pour la présence du dossier source. Si vm-backup est injoignable, l'application continue de fonctionner et conserve ses propres sauvegardes locales ; la copie est simplement en échec (visible dans le journal cron).

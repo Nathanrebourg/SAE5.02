@@ -26,7 +26,7 @@ Comportement prévu :
 | `reverse_proxy_client_max_body_size` | `100m` | taille maximale des envois |
 | `reverse_proxy_read_timeout` | `300s` | délai de lecture du proxy |
 
-**À CONFIRMER (C4)** : type de certificat (auto-signé prévu : pas de nom de domaine public, le navigateur affichera un avertissement) et `reverse_proxy_server_name`.
+**Décision validée** : certificat **auto-signé** (pas de nom de domaine public ; le navigateur affichera un avertissement à accepter une fois) et `reverse_proxy_server_name` = adresse IP de vm-app (`ansible_host` = 192.168.1.200).
 
 ## Dépendances
 `nrclip_app` (réseau `infra_nrclip` et conteneur `nrclip-web`). Si `nrclip-web` est arrêté, nginx reste actif mais renvoie **502 Bad Gateway**.

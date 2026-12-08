@@ -1,9 +1,12 @@
 ---
 # Variables non secrètes communes à tous les hôtes.
-# Les secrets sont dans vault.yml (chiffré avec Ansible Vault).
+# Les secrets sont dans vault.yml (chiffré avec Ansible Vault) ;
+# un modèle factice est fourni dans examples/vault.example.yml.
+# Les variables propres à un rôle (valeurs par défaut) sont dans roles/<rôle>/defaults/main.yml.
 
 # --- Streamers : une entrée = un worker = une chaîne Twitch ---
 # Ajouter un streamer = ajouter une ligne ici, puis relancer playbooks/deploy.yml
+# Le conteneur créé s'appelle nrclip-worker-<name>.
 # Valeurs d'exemple fictives.
 streamers:
   - name: streamer1
@@ -16,4 +19,11 @@ docker_network_name: infra_nrclip
 docker_network_subnet: 192.168.200.0/24
 
 # --- Sauvegarde ---
+# Rétention en jours : appliquée par l'application (BACKUP_RETENTION_DAYS)
+# et par le rôle backup sur vm-backup.
 backup_retention_days: 14
+
+# --- Teardown ---
+# Les volumes et les données sont conservés par défaut.
+# Pour tout effacer : ansible-playbook playbooks/teardown.yml -e delete_data=true
+delete_data: false

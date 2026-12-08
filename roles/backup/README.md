@@ -1,38 +1,49 @@
-Role Name
-=========
+# Rôle `backup`
 
-A brief description of the role goes here.
+> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
 
-Requirements
-------------
+## Responsabilité
+Mettre les sauvegardes **hors de vm-app**. L'application sauvegarde déjà sa base SQLite une fois par jour (`BACKUP_INTERVAL_HOURS=24`, rétention `BACKUP_RETENTION_DAYS`) dans `/data/backups`, c'est-à-dire sur le même disque que la base. Ce rôle copie ces fichiers vers vm-backup et gère leur rétention et leur restauration. Il est séparé de `nrclip_app` car il concerne deux machines (le play s'applique à `all`) et peut évoluer indépendamment de l'application.
 
-Any pre-requisites that may not be covered by Ansible itself or the role should be mentioned here. For instance, if the role uses the EC2 module, it may be a good idea to mention in this section that the boto package is required.
+Comportement prévu, **côté vm-backup** (`'backup' in group_names`) :
+- créer l'utilisateur `backup_remote_user` et le dossier `backup_remote_dir` ;
+- autoriser la clé publique de vm-app (`authorized_key`) ;
+- rétention : supprimer les fichiers `db_*.sqlite3` de plus de `backup_retention_days` jours.
 
-Role Variables
---------------
+**Côté vm-app** (`'app' in group_names`) :
+- générer une clé SSH dédiée `backup_ssh_key_path` (ed25519) ;
+- déployer le script `backup_script_path` (modèle Jinja2) qui exécute `rsync -a -e ssh <backup_source_dir>/ <user>@<IP-vm-backup>:<backup_remote_dir>/` ;
+- planifier ce script avec `cron` (`backup_cron_hour`:`backup_cron_minute`) ;
+- si `backup_verify_integrity` : contrôler chaque fichier copié avec `sqlite3 ... "PRAGMA integrity_check"` sur vm-backup.
 
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
+`playbooks/backup.yml` (copie manuelle immédiate) et `playbooks/restore.yml` (restauration d'un fichier choisi avec `-e restore_backup_file=<fichier>` : arrêt des conteneurs, sauvegarde de l'état courant, remplacement de `/data/db.sqlite3`, suppression des fichiers `-wal`/`-shm`, redémarrage) s'appuient sur ce rôle.
 
-Dependencies
-------------
+## Variables
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `backup_retention_days` | `14` (`inventory/group_vars/all/vars.yml`) | rétention, côté application et côté vm-backup |
+| `backup_remote_user` | `nrclip-backup` | utilisateur de réception sur vm-backup |
+| `backup_remote_dir` | `/srv/nrclip-backups` | dossier de destination |
+| `backup_source_dir` | `/opt/nrclip/backups` | dossier source sur vm-app |
+| `backup_file_pattern` | `db_*.sqlite3` | motif des fichiers (celui de l'application) |
+| `backup_ssh_key_path` | `/home/<ansible_user>/.ssh/nrclip_backup_ed25519` | clé SSH vm-app → vm-backup |
+| `backup_script_path` | `/usr/local/bin/nrclip-backup-push.sh` | script de copie |
+| `backup_cron_hour` / `_minute` | `3` / `30` | planification |
+| `backup_verify_integrity` | `true` | vérification SQLite après copie |
+| `restore_backup_file` | *(obligatoire pour restore.yml)* | fichier à restaurer |
 
-A list of other roles hosted on Galaxy should go here, plus any details in regards to parameters that may need to be set for other roles, or variables that are used from other roles.
+**À CONFIRMER (C5)** : utilisateur dédié `nrclip-backup` sur vm-backup (proposé) ou utilisateur `nathan`.
 
-Example Playbook
-----------------
+## Dépendances
+`common` (rsync, SSH, pare-feu) ; `nrclip_app` pour la présence du dossier source. Si vm-backup est injoignable, l'application continue de fonctionner et conserve ses propres sauvegardes locales ; la copie est simplement en échec (visible dans le journal cron).
 
-Including an example of how to use your role (for instance, with variables passed in as parameters) is always nice for users too:
+## Exemple
+```yaml
+- name: Sauvegarde
+  hosts: all
+  roles:
+    - backup
+```
 
-    - hosts: servers
-      roles:
-         - { role: username.rolename, x: 42 }
-
-License
--------
-
-BSD
-
-Author Information
-------------------
-
-An optional section for the role authors to include contact information, or a website (HTML is not allowed).
+## Idempotence et tests prévus
+`user`, `file`, `authorized_key`, `template`, `cron` sont déclaratifs (`changed=0` au 2ᵉ passage) ; `rsync` ne recopie que les fichiers nouveaux. Test : un fichier présent sur vm-app apparaît sur vm-backup, `PRAGMA integrity_check` renvoie `ok`, un fichier plus vieux que la rétention est supprimé, puis restauration d'une sauvegarde de test.

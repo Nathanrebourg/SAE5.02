@@ -1,3 +1,4 @@
-#SPDX-License-Identifier: MIT-0
+# SPDX-License-Identifier: MIT
 ---
-# vars file for roles/streamers
+# Constantes internes du rôle streamers (non destinées à être surchargées) : aucune pour l'instant.
+# Les variables modifiables sont dans defaults/main.yml.

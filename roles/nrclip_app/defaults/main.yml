@@ -1,3 +1,38 @@
-#SPDX-License-Identifier: MIT-0
+# SPDX-License-Identifier: MIT
 ---
-# defaults file for roles/nrclip_app
+# Valeurs par défaut PROPOSÉES du rôle nrclip_app.
+# Pas encore consommées par des tâches (rôle non implémenté).
+
+# --- Emplacements sur vm-app ---
+nrclip_app_base_dir: /opt/nrclip
+nrclip_app_src_dir: "{{ nrclip_app_base_dir }}/src"
+nrclip_app_backups_dir: "{{ nrclip_app_base_dir }}/backups"
+nrclip_app_vods_dir: "{{ nrclip_app_base_dir }}/vods"
+nrclip_app_assets_dir: "{{ nrclip_app_base_dir }}/assets"
+nrclip_app_videos_dir: "{{ nrclip_app_base_dir }}/videos"
+
+# --- Code de l'application (dépôt privé) ---
+nrclip_app_repo_url: git@github.com:Nathanrebourg/highlyo.git
+nrclip_app_repo_version: main
+
+# --- Conteneurs ---
+nrclip_app_data_volume: nrclip_data
+nrclip_app_web_container: nrclip-web
+nrclip_app_web_port: 8000
+# Écoute uniquement en local : seul nginx est exposé sur le réseau
+nrclip_app_web_bind: 127.0.0.1
+nrclip_app_worker_prefix: nrclip-worker
+
+# --- Limites de ressources (vm-app : 8 Go de RAM, 4 vCPU) ---
+nrclip_app_web_memory: 2g
+nrclip_app_web_cpus: 1.5
+nrclip_app_worker_memory: 1500m
+nrclip_app_worker_cpus: 1.0
+
+# --- Fonctions de l'application activées ---
+# Désactivées par défaut pour tenir dans 8 Go (valeurs d'origine : true).
+nrclip_app_music_removal_enabled: false           # Demucs
+nrclip_app_semantic_vod_selection_enabled: false  # Whisper sur VOD entières
+nrclip_app_replay_enabled: false                  # rediffusions complètes
+nrclip_app_titles_v2_enabled: false               # titres via Ollama (absent de la VM)
+nrclip_app_backup_interval_hours: 24

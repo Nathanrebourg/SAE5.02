@@ -1,3 +1,23 @@
-#SPDX-License-Identifier: MIT-0
+# SPDX-License-Identifier: MIT
 ---
-# defaults file for roles/backup
+# Valeurs par défaut PROPOSÉES du rôle backup.
+# Pas encore consommées par des tâches (rôle non implémenté).
+# La rétention (backup_retention_days) est dans inventory/group_vars/all/vars.yml.
+
+# --- Côté vm-backup ---
+backup_remote_user: nrclip-backup
+backup_remote_dir: /srv/nrclip-backups
+
+# --- Côté vm-app ---
+# Dossier où l'application écrit db_YYYYMMDD_HHMMSS.sqlite3
+backup_source_dir: "{{ nrclip_app_backups_dir | default('/opt/nrclip/backups') }}"
+backup_file_pattern: "db_*.sqlite3"
+backup_ssh_key_path: "/home/{{ ansible_user }}/.ssh/nrclip_backup_ed25519"
+backup_script_path: /usr/local/bin/nrclip-backup-push.sh
+
+# Planification de la copie vers vm-backup (cron)
+backup_cron_minute: "30"
+backup_cron_hour: "3"
+
+# Vérifier chaque copie avec « PRAGMA integrity_check » sur vm-backup
+backup_verify_integrity: true

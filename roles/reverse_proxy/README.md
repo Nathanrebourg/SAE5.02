@@ -1,38 +1,43 @@
-Role Name
-=========
+# Rôle `reverse_proxy`
 
-A brief description of the role goes here.
+> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
 
-Requirements
-------------
+## Responsabilité
+Fournir le point d'entrée **HTTPS** de l'application avec un conteneur nginx `nrclip-nginx`. Ce composant est **ajouté par l'infrastructure** : l'application elle-même n'embarque pas de reverse proxy et utilisait *Tailscale serve* pour le HTTPS.
 
-Any pre-requisites that may not be covered by Ansible itself or the role should be mentioned here. For instance, if the role uses the EC2 module, it may be a good idea to mention in this section that the boto package is required.
+Il est indispensable : le cookie de session de l'application est déclaré `https_only=True` (`web/web/main.py` du dépôt `highlyo`, ligne 68), donc la connexion ne fonctionne qu'en HTTPS (ou sur `localhost`).
 
-Role Variables
---------------
+Comportement prévu :
+- générer un certificat TLS auto-signé (`reverse_proxy_tls_mode: selfsigned`, modules `community.crypto`) ou utiliser un certificat fourni (`provided`) ;
+- générer `nginx.conf` depuis un modèle Jinja2 : port 80 → redirection 301 vers HTTPS ; port 443 → `proxy_pass http://nrclip-web:8000` avec les en-têtes `Host`, `X-Forwarded-For` et `X-Forwarded-Proto` ;
+- démarrer `nrclip-nginx` sur le réseau `infra_nrclip` (résolution du nom `nrclip-web` par le DNS de Docker), ports 80 et 443 publiés ;
+- tester la configuration (`nginx -t`) avant rechargement (handler).
 
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
+## Variables
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `reverse_proxy_container` | `nrclip-nginx` | nom du conteneur |
+| `reverse_proxy_image` | `nginx:stable-alpine` | image |
+| `reverse_proxy_conf_dir` | `/opt/nrclip/nginx` | configuration et certificats sur vm-app |
+| `reverse_proxy_http_port` / `_https_port` | `80` / `443` | ports publiés |
+| `reverse_proxy_server_name` | `{{ ansible_host }}` | nom/IP du certificat et du `server_name` |
+| `reverse_proxy_tls_mode` | `selfsigned` | `selfsigned` ou `provided` |
+| `reverse_proxy_upstream` | `nrclip-web:8000` | cible du proxy |
+| `reverse_proxy_client_max_body_size` | `100m` | taille maximale des envois |
+| `reverse_proxy_read_timeout` | `300s` | délai de lecture du proxy |
 
-Dependencies
-------------
+**À CONFIRMER (C4)** : type de certificat (auto-signé prévu : pas de nom de domaine public, le navigateur affichera un avertissement) et `reverse_proxy_server_name`.
 
-A list of other roles hosted on Galaxy should go here, plus any details in regards to parameters that may need to be set for other roles, or variables that are used from other roles.
+## Dépendances
+`nrclip_app` (réseau `infra_nrclip` et conteneur `nrclip-web`). Si `nrclip-web` est arrêté, nginx reste actif mais renvoie **502 Bad Gateway**.
 
-Example Playbook
-----------------
+## Exemple
+```yaml
+- name: Reverse proxy HTTPS
+  hosts: app
+  roles:
+    - reverse_proxy
+```
 
-Including an example of how to use your role (for instance, with variables passed in as parameters) is always nice for users too:
-
-    - hosts: servers
-      roles:
-         - { role: username.rolename, x: 42 }
-
-License
--------
-
-BSD
-
-Author Information
-------------------
-
-An optional section for the role authors to include contact information, or a website (HTML is not allowed).
+## Idempotence et tests prévus
+`community.crypto` ne régénère pas un certificat valide ; `template` + handler `reload nginx` ; conteneur recréé seulement si sa définition change. Tests : `uri` sur `https://<IP-vm-app>/` (`validate_certs: false` pour un certificat auto-signé) et vérification que `http://` redirige vers `https://`.

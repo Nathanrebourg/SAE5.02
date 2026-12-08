@@ -1,3 +1,15 @@
-#SPDX-License-Identifier: MIT-0
+# SPDX-License-Identifier: MIT
 ---
-# defaults file for roles/streamers
+# Valeurs par défaut PROPOSÉES du rôle streamers.
+# Pas encore consommées par des tâches (rôle non implémenté).
+# La liste des streamers elle-même (variable « streamers ») est dans
+# inventory/group_vars/all/vars.yml.
+
+# Répertoire (sur vm-app) contenant un sous-dossier de configuration par streamer
+streamers_base_dir: /opt/nrclip/streamers
+
+# Format accepté pour le nom d'un streamer (sert à nommer le conteneur nrclip-worker-<name>)
+streamers_name_regex: '^[a-z0-9][a-z0-9_-]*$'
+
+# Supprimer les workers des streamers retirés de la liste ?
+streamers_remove_orphans: true

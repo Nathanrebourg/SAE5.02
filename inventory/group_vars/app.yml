@@ -1,0 +1,6 @@
+---
+# Variables du groupe « app » (vm-app).
+# Ports ouverts dans UFW en plus de SSH : HTTP (redirection) et HTTPS (nginx).
+common_ufw_extra_tcp_ports:
+  - 80
+  - 443

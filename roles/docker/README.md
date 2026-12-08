@@ -1,38 +1,37 @@
-Role Name
-=========
+# Rôle `docker`
 
-A brief description of the role goes here.
+> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
 
-Requirements
-------------
+## Responsabilité
+Installer Docker Engine et le plugin Compose depuis le **dépôt APT officiel de Docker** sur vm-app (le rôle n'est appliqué qu'au groupe `app`). Il est séparé de `nrclip_app` pour que l'installation de la plateforme (rarement modifiée) soit indépendante du déploiement de l'application (modifié à chaque évolution).
 
-Any pre-requisites that may not be covered by Ansible itself or the role should be mentioned here. For instance, if the role uses the EC2 module, it may be a good idea to mention in this section that the boto package is required.
+Comportement prévu :
+- ajout de la clé GPG et du dépôt Docker, installation des paquets de `docker_packages` ;
+- `python3-docker` : requis par les modules `community.docker` utilisés par `nrclip_app` et `reverse_proxy` ;
+- `/etc/docker/daemon.json` : rotation des journaux et serveurs DNS publics (même choix que l'application d'origine, qui avait des échecs de résolution de `api.twitch.tv`) ; redémarrage de Docker par un *handler* seulement si le fichier change ;
+- ajout de l'utilisateur de `docker_users` au groupe `docker`.
 
-Role Variables
---------------
+## Variables
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `docker_apt_repo_url` | `https://download.docker.com/linux/ubuntu` | dépôt APT |
+| `docker_packages` | `docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin, python3-docker` | paquets |
+| `docker_users` | `["{{ ansible_user }}"]` | utilisateurs du groupe docker |
+| `docker_log_max_size` / `docker_log_max_file` | `10m` / `3` | rotation des journaux |
+| `docker_dns_servers` | `1.1.1.1, 8.8.8.8` | DNS des conteneurs |
 
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
+Le réseau Docker du projet (`docker_network_name`, `docker_network_subnet`) est défini dans `inventory/group_vars/all/vars.yml` ; il est créé par `nrclip_app`.
 
-Dependencies
-------------
+## Dépendances
+`common` (paquets de base, `ca-certificates`, `curl`).
 
-A list of other roles hosted on Galaxy should go here, plus any details in regards to parameters that may need to be set for other roles, or variables that are used from other roles.
+## Exemple
+```yaml
+- name: Docker sur vm-app
+  hosts: app
+  roles:
+    - docker
+```
 
-Example Playbook
-----------------
-
-Including an example of how to use your role (for instance, with variables passed in as parameters) is always nice for users too:
-
-    - hosts: servers
-      roles:
-         - { role: username.rolename, x: 42 }
-
-License
--------
-
-BSD
-
-Author Information
-------------------
-
-An optional section for the role authors to include contact information, or a website (HTML is not allowed).
+## Idempotence et tests prévus
+`apt_key`/`apt_repository` (ou `deb822_repository`) + `apt` + `template` du `daemon.json` : 2ᵉ passage à `changed=0`. Test : `docker info`, `docker compose version`.

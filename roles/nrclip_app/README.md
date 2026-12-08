@@ -1,38 +1,57 @@
-Role Name
-=========
+# Rôle `nrclip_app`
 
-A brief description of the role goes here.
+> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
 
-Requirements
-------------
+## Responsabilité
+Déployer l'application NRclip sur vm-app : le **code** (dépôt privé `Nathanrebourg/highlyo`), sa **configuration** (`.env`), le **réseau** et les **volumes** Docker, puis les conteneurs `nrclip-web` et `nrclip-worker-<name>` (un par streamer).
 
-Any pre-requisites that may not be covered by Ansible itself or the role should be mentioned here. For instance, if the role uses the EC2 module, it may be a good idea to mention in this section that the boto package is required.
+Comportement prévu :
+1. créer les dossiers (`nrclip_app_base_dir` et sous-dossiers `backups`, `vods`, `assets`, `videos`) ;
+2. cloner `nrclip_app_repo_url` à la version `nrclip_app_repo_version` avec une clé de déploiement lecture seule (À CONFIRMER, voir ci-dessous) ;
+3. générer `.env` depuis un modèle Jinja2 (`templates/env.j2`), droits `0600`, avec les secrets du Vault : `twitch_client_id`, `twitch_client_secret`, `session_secret` ; une tâche `no_log: true` évite d'afficher ces valeurs ;
+4. créer le réseau `{{ docker_network_name }}` (`{{ docker_network_subnet }}`) et le volume `nrclip_data` ;
+5. construire les images `web` et `worker` à partir des Dockerfile du dépôt (`web/Dockerfile`, `worker/Dockerfile`) ;
+6. démarrer un conteneur `nrclip-worker-<name>` par entrée de `streamers` (volume `nrclip_data` sur `/data`, `./backups` sur `/data/backups`, `monitored_channels.json` du streamer sur `/data/monitored_channels.json`) ;
+7. démarrer `nrclip-web` (port 8000 publié sur `127.0.0.1` seulement ; seul nginx est exposé) ;
+8. vérifier que `http://127.0.0.1:8000` répond (module `uri`, avec réessais).
 
-Role Variables
---------------
+Différences voulues avec le `docker-compose.yml` d'origine : chemins Linux (l'original monte `C:/Users/natha/Videos/NRCLIP`), un worker par streamer au lieu d'un worker unique multi-chaînes, limites de mémoire réduites pour tenir dans 8 Go, port web lié à `127.0.0.1`.
 
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
+## Variables
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `nrclip_app_base_dir` | `/opt/nrclip` | racine sur vm-app |
+| `nrclip_app_repo_url` | `git@github.com:Nathanrebourg/highlyo.git` | dépôt privé de l'application |
+| `nrclip_app_repo_version` | `main` | branche ou tag à déployer |
+| `nrclip_app_data_volume` | `nrclip_data` | volume de `/data` (SQLite, clips) |
+| `nrclip_app_web_container` / `_web_port` / `_web_bind` | `nrclip-web` / `8000` / `127.0.0.1` | conteneur web |
+| `nrclip_app_worker_prefix` | `nrclip-worker` | préfixe des workers |
+| `nrclip_app_web_memory` / `_web_cpus` | `2g` / `1.5` | limites du web |
+| `nrclip_app_worker_memory` / `_worker_cpus` | `1500m` / `1.0` | limites d'**un** worker |
+| `nrclip_app_music_removal_enabled` | `false` | Demucs (suppression de musique) |
+| `nrclip_app_semantic_vod_selection_enabled` | `false` | Whisper sur VOD entières |
+| `nrclip_app_replay_enabled` | `false` | rediffusions complètes |
+| `nrclip_app_titles_v2_enabled` | `false` | titres via Ollama (absent de la VM) |
+| `nrclip_app_backup_interval_hours` | `24` | fréquence des sauvegardes SQLite de l'application |
 
-Dependencies
-------------
+Variables du projet utilisées : `streamers`, `docker_network_name`, `docker_network_subnet`, `backup_retention_days`. Secrets (Vault) : `twitch_client_id`, `twitch_client_secret`, `session_secret`.
 
-A list of other roles hosted on Galaxy should go here, plus any details in regards to parameters that may need to be set for other roles, or variables that are used from other roles.
+**À CONFIRMER (C3)** : accès au dépôt privé — clé de déploiement lecture seule stockée dans le Vault (`nrclip_deploy_key`, prévue en commentaire dans `examples/vault.example.yml`) ou autre méthode.
+**À CONFIRMER (C1)** : désactivation de Demucs, de Whisper sur VOD entières, des rediffusions complètes et des titres Ollama pour la démo (valeurs d'origine : activés).
+**À CONFIRMER (C2)** : les limites mémoire/CPU sont des propositions à ajuster après un essai réel sur la VM de 8 Go.
 
-Example Playbook
-----------------
+## Dépendances
+`docker` (moteur + SDK Python) et `streamers` (fichiers de configuration des workers). Dépendance applicative : le web et les workers partagent le volume `nrclip_data` (une seule base SQLite).
 
-Including an example of how to use your role (for instance, with variables passed in as parameters) is always nice for users too:
+## Exemple
+```yaml
+- name: Déploiement de NRclip
+  hosts: app
+  roles:
+    - docker
+    - streamers
+    - nrclip_app
+```
 
-    - hosts: servers
-      roles:
-         - { role: username.rolename, x: 42 }
-
-License
--------
-
-BSD
-
-Author Information
-------------------
-
-An optional section for the role authors to include contact information, or a website (HTML is not allowed).
+## Idempotence et tests prévus
+`git` (pas de changement si la version est la même), `template` du `.env`, `community.docker.*` (réseau, volume, image, conteneur) : un conteneur n'est recréé que si sa définition change (handler pour le redémarrage). Tests : `docker ps` (N workers + 1 web), réponse HTTP du web, base `/data/db.sqlite3` présente.

@@ -1,3 +1,26 @@
-#SPDX-License-Identifier: MIT-0
+# SPDX-License-Identifier: MIT
 ---
-# defaults file for roles/docker
+# Valeurs par défaut PROPOSÉES du rôle docker.
+# Pas encore consommées par des tâches (rôle non implémenté).
+
+# Dépôt APT officiel Docker pour Ubuntu
+docker_apt_repo_url: https://download.docker.com/linux/ubuntu
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+  # SDK Python utilisé par les modules community.docker (docker_container, docker_network...)
+  - python3-docker
+
+# Utilisateurs ajoutés au groupe « docker »
+docker_users:
+  - "{{ ansible_user }}"
+
+# Configuration du démon (reprend les choix de l'application d'origine)
+docker_log_max_size: 10m
+docker_log_max_file: "3"
+docker_dns_servers:
+  - 1.1.1.1
+  - 8.8.8.8

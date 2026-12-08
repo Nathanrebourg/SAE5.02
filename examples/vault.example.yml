@@ -1,0 +1,19 @@
+---
+# Exemple de fichier de secrets : toutes les valeurs sont FACTICES.
+#
+# Utilisation :
+#   cp examples/vault.example.yml inventory/group_vars/all/vault.yml
+#   (remplacer les valeurs par les vraies)
+#   ansible-vault encrypt inventory/group_vars/all/vault.yml
+#
+# Seul le vault.yml CHIFFRÉ peut être versionné.
+
+twitch_client_id: "exemple_client_id_factice"
+twitch_client_secret: "exemple_client_secret_factice"
+session_secret: "exemple_session_secret_factice_a_remplacer"
+
+# Prévu, À CONFIRMER : clé de déploiement (lecture seule) pour cloner le dépôt privé de l'application.
+# nrclip_deploy_key: |
+#   -----BEGIN OPENSSH PRIVATE KEY-----
+#   (clé factice)
+#   -----END OPENSSH PRIVATE KEY-----

@@ -1,3 +1,23 @@
-#SPDX-License-Identifier: MIT-0
+# SPDX-License-Identifier: MIT
 ---
-# defaults file for roles/reverse_proxy
+# Valeurs par défaut PROPOSÉES du rôle reverse_proxy.
+# Pas encore consommées par des tâches (rôle non implémenté).
+
+reverse_proxy_container: nrclip-nginx
+reverse_proxy_image: nginx:stable-alpine
+reverse_proxy_conf_dir: /opt/nrclip/nginx
+
+# Ports publiés sur vm-app
+reverse_proxy_http_port: 80    # redirige vers HTTPS
+reverse_proxy_https_port: 443
+
+# Nom présenté dans le certificat et dans server_name
+reverse_proxy_server_name: "{{ ansible_host }}"
+
+# Certificat : « selfsigned » (généré par Ansible) ou « provided » (fourni par l'utilisateur)
+reverse_proxy_tls_mode: selfsigned
+
+# Proxy vers l'application
+reverse_proxy_upstream: "{{ nrclip_app_web_container | default('nrclip-web') }}:{{ nrclip_app_web_port | default(8000) }}"
+reverse_proxy_client_max_body_size: 100m
+reverse_proxy_read_timeout: 300s

@@ -134,9 +134,10 @@
     env_file: "{{ nrclip_app_env_file }}"
     env:
       CHANNEL_NAMES: "{{ nrclip_app_streamer_item.channel | trim }}"
+      # Valeurs d'environnement : toujours des chaînes (exigé par docker_container)
       BACKUP_INTERVAL_HOURS: >-
-        {{ nrclip_app_backup_interval_hours if nrclip_app_streamer_index == 0
-           else nrclip_app_worker_backup_interval_hours_idle }}
+        {{ (nrclip_app_backup_interval_hours if nrclip_app_streamer_index == 0
+            else nrclip_app_worker_backup_interval_hours_idle) | string }}
     volumes:
       - "{{ nrclip_app_data_volume }}:/data"
       - "{{ nrclip_app_backups_dir }}:/data/backups"

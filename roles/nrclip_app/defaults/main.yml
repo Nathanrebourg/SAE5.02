@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 ---
-# Valeurs par défaut PROPOSÉES du rôle nrclip_app.
-# Pas encore consommées par des tâches (rôle non implémenté).
+# Valeurs par défaut du rôle nrclip_app.
 
 # --- Emplacements sur vm-app ---
 nrclip_app_base_dir: /opt/nrclip
@@ -24,6 +23,9 @@ nrclip_app_web_port: 8000
 # Écoute uniquement en local : seul nginx est exposé sur le réseau
 nrclip_app_web_bind: 127.0.0.1
 nrclip_app_worker_prefix: nrclip-worker
+# Images construites depuis le dépôt cloné ; le tag est le commit git déployé
+nrclip_app_web_image: nrclip-web
+nrclip_app_worker_image: nrclip-worker
 
 # --- Limites de ressources (vm-app : 8 Go de RAM, 4 vCPU) — validées ---
 nrclip_app_web_memory: 2g
@@ -41,3 +43,14 @@ nrclip_app_early_shorts_enabled: false            # EARLY_SHORTS_ENABLED : short
 nrclip_app_auto_vod_channels: ""                  # AUTO_VOD_CHANNELS : montages VOD automatiques ("anyme023")
 nrclip_app_youtube_upload_enabled: false          # YOUTUBE_UPLOAD_ENABLED : hors périmètre (false)
 nrclip_app_backup_interval_hours: 24              # BACKUP_INTERVAL_HOURS : sauvegarde SQLite de l'application
+
+# --- Compléments de configuration ---
+# Adresse qui devient administrateur à la création/connexion du compte (ADMIN_EMAIL) ; vide = aucune
+nrclip_app_admin_email: ""
+# Fuseau d'affichage de l'application (DISPLAY_TIMEZONE)
+nrclip_app_display_timezone: Europe/Paris
+# Les sauvegardes SQLite sont faites par une boucle présente dans CHAQUE worker (au démarrage,
+# puis toutes les BACKUP_INTERVAL_HOURS). Seul le premier worker de « streamers » garde
+# nrclip_app_backup_interval_hours ; les autres reçoivent cette valeur très grande (≈ 100 ans)
+# pour éviter des sauvegardes en double.
+nrclip_app_worker_backup_interval_hours_idle: 876000

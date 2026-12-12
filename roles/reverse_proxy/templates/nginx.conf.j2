@@ -1,0 +1,56 @@
+# {{ ansible_managed }}
+# nginx de NRclip : HTTPS devant {{ reverse_proxy_upstream }}.
+worker_processes auto;
+pid /tmp/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+    sendfile      on;
+    server_tokens off;
+
+    # Mise à niveau WebSocket : « upgrade » si le client le demande, sinon « close »
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    # Résolveur DNS interne de Docker : le nom du web est résolu à chaque requête,
+    # donc nginx suit la recréation du conteneur web (nouvelle IP) sans rechargement.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    server {
+        listen 80;
+        server_name {{ reverse_proxy_server_name }};
+        return 301 https://$host$request_uri;
+    }
+
+    server {
+        listen 443 ssl;
+        http2 on;
+        server_name {{ reverse_proxy_server_name }};
+
+        ssl_certificate     /etc/nginx/nrclip/certs/server.crt;
+        ssl_certificate_key /etc/nginx/nrclip/certs/server.key;
+        ssl_protocols       TLSv1.2 TLSv1.3;
+
+        client_max_body_size {{ reverse_proxy_client_max_body_size }};
+
+        location / {
+            set $nrclip_upstream http://{{ reverse_proxy_upstream }};
+            proxy_pass $nrclip_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Host              $host;
+            proxy_set_header X-Real-IP         $remote_addr;
+            proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header Upgrade           $http_upgrade;
+            proxy_set_header Connection        $connection_upgrade;
+            proxy_read_timeout {{ reverse_proxy_read_timeout }};
+        }
+    }
+}

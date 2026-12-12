@@ -1,3 +1,195 @@
 # SPDX-License-Identifier: MIT
 ---
-# ÉTAT : NON IMPLÉMENTÉ (squelette). Comportement prévu : voir roles/nrclip_app/README.md
+# Rôle nrclip_app : code, configuration, réseau, volume, images et conteneurs de NRclip.
+
+- name: Vérifier que les secrets du Vault sont présents
+  ansible.builtin.assert:
+    that:
+      - twitch_client_id is defined
+      - twitch_client_id | length > 0
+      - twitch_client_secret is defined
+      - twitch_client_secret | length > 0
+      - session_secret is defined
+      - session_secret | length > 0
+      - nrclip_deploy_key is defined
+      - nrclip_deploy_key | length > 0
+    fail_msg: >-
+      Secrets manquants : créer inventory/group_vars/all/vault.yml à partir de
+      examples/vault.example.yml (twitch_client_id, twitch_client_secret, session_secret, nrclip_deploy_key).
+    quiet: true
+
+# --- Dossiers --------------------------------------------------------------
+
+- name: Créer les dossiers de l'application
+  ansible.builtin.file:
+    path: "{{ nrclip_app_dir_item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ nrclip_app_base_dir }}"
+    - "{{ nrclip_app_backups_dir }}"
+    - "{{ nrclip_app_vods_dir }}"
+    - "{{ nrclip_app_assets_dir }}"
+    - "{{ nrclip_app_videos_dir }}"
+    - "{{ nrclip_app_videos_dir }}/Rediffusions"
+    - "{{ nrclip_app_videos_dir }}/Montages"
+  loop_control:
+    loop_var: nrclip_app_dir_item
+
+# --- Code de l'application (dépôt privé, clé de déploiement en lecture seule) ---
+
+- name: Créer le dossier de la clé de déploiement
+  ansible.builtin.file:
+    path: "{{ nrclip_app_deploy_key_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Installer la clé de déploiement (lecture seule) du dépôt privé
+  ansible.builtin.copy:
+    content: "{{ nrclip_deploy_key | trim }}\n"
+    dest: "{{ nrclip_app_deploy_key_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Déclarer la clé d'hôte de github.com (valeur fixe, sans ssh-keyscan)
+  ansible.builtin.known_hosts:
+    path: "{{ nrclip_app_ssh_known_hosts_file }}"
+    name: github.com
+    key: "{{ nrclip_app_github_host_key }}"
+    state: present
+
+- name: Cloner ou mettre à jour le code de l'application
+  ansible.builtin.git:
+    repo: "{{ nrclip_app_repo_url }}"
+    dest: "{{ nrclip_app_src_dir }}"
+    version: "{{ nrclip_app_repo_version }}"
+    key_file: "{{ nrclip_app_deploy_key_path }}"
+    accept_hostkey: false
+  register: nrclip_app_git
+
+# --- Configuration -----------------------------------------------------------
+
+- name: Générer le fichier .env (secrets du Vault)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ nrclip_app_env_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Redémarrer les conteneurs NRclip
+
+# --- Réseau, volume, images --------------------------------------------------
+
+- name: Créer le réseau Docker du projet
+  community.docker.docker_network:
+    name: "{{ docker_network_name }}"
+    driver: bridge
+    ipam_config:
+      - subnet: "{{ docker_network_subnet }}"
+    state: present
+
+- name: Créer le volume des données (SQLite, clips)
+  community.docker.docker_volume:
+    name: "{{ nrclip_app_data_volume }}"
+    state: present
+
+# Images taguées avec le commit cloné : reconstruites seulement quand le code change
+# (la première construction, avec PyTorch, est longue).
+- name: Construire l'image web
+  community.docker.docker_image:
+    name: "{{ nrclip_app_web_image }}"
+    tag: "{{ nrclip_app_image_tag }}"
+    source: build
+    build:
+      path: "{{ nrclip_app_src_dir }}"
+      dockerfile: web/Dockerfile
+    state: present
+
+- name: Construire l'image worker
+  community.docker.docker_image:
+    name: "{{ nrclip_app_worker_image }}"
+    tag: "{{ nrclip_app_image_tag }}"
+    source: build
+    build:
+      path: "{{ nrclip_app_src_dir }}"
+      dockerfile: worker/Dockerfile
+    state: present
+
+# --- Conteneurs --------------------------------------------------------------
+
+# Un worker par streamer. Seul le premier garde la sauvegarde SQLite périodique de l'application.
+- name: Démarrer un conteneur worker par streamer
+  community.docker.docker_container:
+    name: "{{ nrclip_app_worker_prefix }}-{{ nrclip_app_streamer_item.name }}"
+    image: "{{ nrclip_app_worker_image }}:{{ nrclip_app_image_tag }}"
+    state: started
+    restart_policy: unless-stopped
+    env_file: "{{ nrclip_app_env_file }}"
+    env:
+      CHANNEL_NAMES: "{{ nrclip_app_streamer_item.channel | trim }}"
+      BACKUP_INTERVAL_HOURS: >-
+        {{ nrclip_app_backup_interval_hours if nrclip_app_streamer_index == 0
+           else nrclip_app_worker_backup_interval_hours_idle }}
+    volumes:
+      - "{{ nrclip_app_data_volume }}:/data"
+      - "{{ nrclip_app_backups_dir }}:/data/backups"
+      - "{{ nrclip_app_vods_dir }}:/vods"
+      - "{{ streamers_base_dir }}/{{ nrclip_app_streamer_item.name }}/monitored_channels.json:/data/monitored_channels.json:ro"
+    networks:
+      - name: "{{ docker_network_name }}"
+    memory: "{{ nrclip_app_worker_memory }}"
+    cpus: "{{ nrclip_app_worker_cpus }}"
+    log_driver: json-file
+    log_options: "{{ nrclip_app_logging_options }}"
+  loop: "{{ streamers }}"
+  loop_control:
+    loop_var: nrclip_app_streamer_item
+    index_var: nrclip_app_streamer_index
+    label: "{{ nrclip_app_streamer_item.name }}"
+
+# FORWARDED_ALLOW_IPS : uvicorn ne fait confiance à X-Forwarded-Proto que pour 127.0.0.1 par défaut.
+# nginx arrive depuis le réseau Docker ; le web n'est joignable que par lui (et par 127.0.0.1).
+- name: Démarrer le conteneur web
+  community.docker.docker_container:
+    name: "{{ nrclip_app_web_container }}"
+    image: "{{ nrclip_app_web_image }}:{{ nrclip_app_image_tag }}"
+    state: started
+    restart_policy: unless-stopped
+    env_file: "{{ nrclip_app_env_file }}"
+    env:
+      FORWARDED_ALLOW_IPS: "*"
+    published_ports:
+      - "{{ nrclip_app_web_bind }}:{{ nrclip_app_web_port }}:8000"
+    volumes:
+      - "{{ nrclip_app_data_volume }}:/data"
+      - "{{ nrclip_app_backups_dir }}:/data/backups"
+      - "{{ nrclip_app_vods_dir }}:/vods:ro"
+      - "{{ nrclip_app_assets_dir }}:/assets:ro"
+      - "{{ nrclip_app_videos_dir }}/Rediffusions:/rediffusions"
+      - "{{ nrclip_app_videos_dir }}/Montages:/exports/montages"
+    networks:
+      - name: "{{ docker_network_name }}"
+    memory: "{{ nrclip_app_web_memory }}"
+    cpus: "{{ nrclip_app_web_cpus }}"
+    log_driver: json-file
+    log_options: "{{ nrclip_app_logging_options }}"
+
+# --- Vérification --------------------------------------------------------------
+
+- name: Vérifier que le web répond sur 127.0.0.1 (la page /login est publique)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ nrclip_app_web_port }}/login"
+    follow_redirects: none
+    status_code: [200, 302, 303, 307]
+  register: nrclip_app_web_check
+  retries: 30
+  delay: 10
+  until: nrclip_app_web_check.status in [200, 302, 303, 307]
+  changed_when: false

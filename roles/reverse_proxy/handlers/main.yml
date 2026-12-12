@@ -1,3 +1,19 @@
 # SPDX-License-Identifier: MIT
 ---
-# handlers du rôle reverse_proxy : aucun pour l'instant (à compléter avec les tâches).
+# Les deux handlers écoutent « Recharger nginx » et s'exécutent dans l'ordre :
+# la configuration est testée (nginx -t) avant le rechargement.
+- name: Tester la configuration nginx
+  community.docker.docker_container_exec:
+    container: "{{ reverse_proxy_container }}"
+    command: nginx -t -c /etc/nginx/nrclip/nginx.conf
+  listen: Recharger nginx
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Recharger la configuration nginx
+  community.docker.docker_container_exec:
+    container: "{{ reverse_proxy_container }}"
+    command: nginx -s reload -c /etc/nginx/nrclip/nginx.conf
+  listen: Recharger nginx
+  changed_when: true
+  when: not ansible_check_mode

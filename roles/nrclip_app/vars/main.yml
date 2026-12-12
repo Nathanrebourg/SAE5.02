@@ -1,4 +1,21 @@
 # SPDX-License-Identifier: MIT
 ---
-# Constantes internes du rôle nrclip_app (non destinées à être surchargées) : aucune pour l'instant.
-# Les variables modifiables sont dans defaults/main.yml.
+# Constantes internes du rôle nrclip_app (non destinées à être surchargées).
+nrclip_app_env_file: "{{ nrclip_app_base_dir }}/.env"
+nrclip_app_ssh_known_hosts_file: /etc/ssh/ssh_known_hosts
+
+# Clé d'hôte publique ED25519 officielle de github.com (https://docs.github.com/fr/authentication/
+# keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints). Codée en dur : pas de ssh-keyscan,
+# la clé est donc vérifiée et non « apprise » à la première connexion.
+nrclip_app_github_host_key: >-
+  github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+# Commit déployé (12 premiers caractères) = tag des images ; renseigné par la tâche git.
+nrclip_app_image_tag: "{{ nrclip_app_git.after[:12] }}"
+nrclip_app_logging_options:
+  max-size: 10m
+  max-file: "3"
+
+# Noms de tous les conteneurs applicatifs (web + un worker par streamer)
+nrclip_app_worker_names: "{{ streamers | map(attribute='name') | map('regex_replace', '^', nrclip_app_worker_prefix ~ '-') | list }}"
+nrclip_app_container_names: "{{ [nrclip_app_web_container] + nrclip_app_worker_names }}"

@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT
+---
+# Suppression des conteneurs, du réseau et des images de l'application
+# (appelé par playbooks/teardown.yml). Volume et dossiers : seulement si delete_data.
+
+- name: Chercher le socket Docker
+  ansible.builtin.stat:
+    path: /var/run/docker.sock
+  register: nrclip_app_docker_socket
+
+- name: Lister les conteneurs workers existants (arrêtés compris)
+  community.docker.docker_host_info:
+    containers: true
+    containers_all: true
+    containers_filters:
+      name: "{{ nrclip_app_worker_prefix }}-"
+    images: true
+  register: nrclip_app_host_info
+  when: nrclip_app_docker_socket.stat.exists
+
+- name: Calculer les conteneurs et images à supprimer
+  ansible.builtin.set_fact:
+    nrclip_app_teardown_containers: >-
+      {{ [nrclip_app_web_container]
+         + (nrclip_app_host_info.containers | default([])
+            | map(attribute='Names') | map('first') | map('regex_replace', '^/', '') | list) }}
+    nrclip_app_teardown_images: >-
+      {{ nrclip_app_host_info.images | default([]) | map(attribute='RepoTags') | flatten
+         | select('match', '^(' ~ (nrclip_app_web_image | regex_escape) ~ '|' ~ (nrclip_app_worker_image | regex_escape) ~ '):')
+         | list }}
+
+- name: Supprimer les conteneurs web et workers
+  community.docker.docker_container:
+    name: "{{ nrclip_app_teardown_item }}"
+    state: absent
+    force_kill: true
+  loop: "{{ nrclip_app_teardown_containers | unique }}"
+  loop_control:
+    loop_var: nrclip_app_teardown_item
+  when: nrclip_app_docker_socket.stat.exists
+
+- name: Supprimer le réseau Docker du projet
+  community.docker.docker_network:
+    name: "{{ docker_network_name }}"
+    state: absent
+    force: true
+  when: nrclip_app_docker_socket.stat.exists
+
+- name: Supprimer les images de l'application
+  community.docker.docker_image:
+    name: "{{ nrclip_app_image_item }}"
+    state: absent
+  loop: "{{ nrclip_app_teardown_images }}"
+  loop_control:
+    loop_var: nrclip_app_image_item
+  when: nrclip_app_docker_socket.stat.exists
+
+- name: Supprimer le volume des données (delete_data uniquement)
+  community.docker.docker_volume:
+    name: "{{ nrclip_app_data_volume }}"
+    state: absent
+  when:
+    - nrclip_app_docker_socket.stat.exists
+    - delete_data | default(false) | bool
+
+- name: Supprimer les dossiers de l'application, sauvegardes locales comprises (delete_data uniquement)
+  ansible.builtin.file:
+    path: "{{ nrclip_app_base_dir }}"
+    state: absent
+  when: delete_data | default(false) | bool

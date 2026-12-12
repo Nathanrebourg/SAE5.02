@@ -1,6 +1,6 @@
 # Rôle `reverse_proxy`
 
-> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
+> **État : implémenté (à valider sur les VM).** Les tâches sont écrites ; `ansible-lint` (profil production) et `--syntax-check` passent, mais aucun déploiement réel n'a encore été exécuté sur les VM.
 
 ## Responsabilité
 Fournir le point d'entrée **HTTPS** de l'application avec un conteneur nginx `nrclip-nginx`. Ce composant est **ajouté par l'infrastructure** : l'application elle-même n'embarque pas de reverse proxy et utilisait *Tailscale serve* pour le HTTPS.
@@ -27,6 +27,8 @@ Comportement prévu :
 | `reverse_proxy_read_timeout` | `300s` | délai de lecture du proxy |
 
 **Décision validée** : certificat **auto-signé** (pas de nom de domaine public ; le navigateur affichera un avertissement à accepter une fois) et `reverse_proxy_server_name` = adresse IP de vm-app (`ansible_host` = 192.168.1.200).
+
+**Implémentation** : le dossier `reverse_proxy_conf_dir` est monté en entier dans le conteneur (`/etc/nginx/nrclip`, nginx démarre avec `-c`), et non fichier par fichier : un fichier remplacé par Ansible change d'inode, ce qu'un montage de fichier ne verrait pas. Le certificat auto-signé (RSA 2048, SAN `IP:<server_name>` ou `DNS:<server_name>`, validité `+825d`) n'est pas régénéré tant qu'il existe. Le nom `nrclip-web` est résolu à chaque requête par le DNS de Docker (`resolver 127.0.0.11`) : nginx suit la recréation du conteneur web. Handler : `nginx -t` puis `nginx -s reload`. Mode `provided` : variables `reverse_proxy_tls_cert_src` / `reverse_proxy_tls_key_src` (chemins sur le nœud de contrôle). `python3-cryptography` est installé sur vm-app (requis par `community.crypto`).
 
 ## Dépendances
 `nrclip_app` (réseau `infra_nrclip` et conteneur `nrclip-web`). Si `nrclip-web` est arrêté, nginx reste actif mais renvoie **502 Bad Gateway**.

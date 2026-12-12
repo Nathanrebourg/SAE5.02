@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 ---
-- name: Test du rôle nrclip_app (squelette ansible-galaxy, à adapter)
+- name: Test du rôle nrclip_app (modèle ansible-galaxy, à adapter)
   hosts: localhost
   roles:
     - nrclip_app

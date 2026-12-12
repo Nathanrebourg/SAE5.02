@@ -1,3 +1,12 @@
 # SPDX-License-Identifier: MIT
 ---
-# handlers du rôle nrclip_app : aucun pour l'instant (à compléter avec les tâches).
+# Déclenché quand le .env change (secrets, profil de démonstration, chaînes).
+- name: Redémarrer les conteneurs NRclip
+  community.docker.docker_container:
+    name: "{{ nrclip_app_handler_item }}"
+    state: started
+    restart: true
+  loop: "{{ nrclip_app_container_names }}"
+  loop_control:
+    loop_var: nrclip_app_handler_item
+  when: not ansible_check_mode

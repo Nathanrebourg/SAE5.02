@@ -1,3 +1,148 @@
 # SPDX-License-Identifier: MIT
 ---
-# ÉTAT : NON IMPLÉMENTÉ (squelette). Comportement prévu : voir roles/reverse_proxy/README.md
+# Rôle reverse_proxy : nginx en HTTPS devant nrclip-web.
+
+- name: Vérifier le mode de certificat
+  ansible.builtin.assert:
+    that:
+      - reverse_proxy_tls_mode in ['selfsigned', 'provided']
+      - reverse_proxy_tls_mode == 'selfsigned' or (reverse_proxy_tls_cert_src | length > 0 and reverse_proxy_tls_key_src | length > 0)
+    fail_msg: >-
+      reverse_proxy_tls_mode doit valoir selfsigned ou provided ; en mode provided,
+      renseigner reverse_proxy_tls_cert_src et reverse_proxy_tls_key_src.
+    quiet: true
+
+- name: Créer les dossiers de configuration et de certificats
+  ansible.builtin.file:
+    path: "{{ reverse_proxy_dir_item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ reverse_proxy_conf_dir }}"
+    - "{{ reverse_proxy_certs_dir }}"
+  loop_control:
+    loop_var: reverse_proxy_dir_item
+
+# --- Certificat auto-signé (idempotent : rien n'est régénéré tant qu'il est valide) ---
+
+- name: Installer la bibliothèque Python de chiffrement (modules community.crypto)
+  ansible.builtin.apt:
+    name: "{{ reverse_proxy_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: reverse_proxy_tls_mode == 'selfsigned'
+
+- name: Générer la clé privée du certificat
+  community.crypto.openssl_privatekey:
+    path: "{{ reverse_proxy_key_file }}"
+    type: RSA
+    size: 2048
+    owner: root
+    group: root
+    mode: "0600"
+  when: reverse_proxy_tls_mode == 'selfsigned'
+  notify: Recharger nginx
+
+- name: Générer la demande de certificat (SAN = adresse du serveur)
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ reverse_proxy_key_file }}"
+    common_name: "{{ reverse_proxy_server_name }}"
+    subject_alt_name:
+      - "{{ reverse_proxy_san | trim }}"
+  register: reverse_proxy_csr
+  when: reverse_proxy_tls_mode == 'selfsigned'
+
+- name: Générer le certificat auto-signé
+  community.crypto.x509_certificate:
+    path: "{{ reverse_proxy_cert_file }}"
+    csr_content: "{{ reverse_proxy_csr.csr }}"
+    privatekey_path: "{{ reverse_proxy_key_file }}"
+    provider: selfsigned
+    selfsigned_not_after: "{{ reverse_proxy_selfsigned_validity }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: reverse_proxy_tls_mode == 'selfsigned'
+  notify: Recharger nginx
+
+# --- Certificat fourni -----------------------------------------------------------------
+
+- name: Installer le certificat fourni
+  ansible.builtin.copy:
+    src: "{{ reverse_proxy_tls_cert_src }}"
+    dest: "{{ reverse_proxy_cert_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: reverse_proxy_tls_mode == 'provided'
+  notify: Recharger nginx
+
+- name: Installer la clé privée fournie
+  ansible.builtin.copy:
+    src: "{{ reverse_proxy_tls_key_src }}"
+    dest: "{{ reverse_proxy_key_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: reverse_proxy_tls_mode == 'provided'
+  notify: Recharger nginx
+
+# --- Configuration et conteneur ------------------------------------------------------------
+
+- name: Générer nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "{{ reverse_proxy_conf_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Recharger nginx
+
+- name: Démarrer le conteneur nginx
+  community.docker.docker_container:
+    name: "{{ reverse_proxy_container }}"
+    image: "{{ reverse_proxy_image }}"
+    state: started
+    restart_policy: unless-stopped
+    published_ports:
+      - "{{ reverse_proxy_http_port }}:80"
+      - "{{ reverse_proxy_https_port }}:443"
+    # Dossier monté en entier (et non fichier par fichier) : un fichier remplacé par Ansible
+    # change d'inode, ce qu'un montage de fichier ne verrait pas avant la recréation du conteneur.
+    volumes:
+      - "{{ reverse_proxy_conf_dir }}:/etc/nginx/nrclip:ro"
+    command: ["nginx", "-c", "/etc/nginx/nrclip/nginx.conf", "-g", "daemon off;"]
+    networks:
+      - name: "{{ docker_network_name }}"
+    log_driver: json-file
+    log_options:
+      max-size: "{{ docker_log_max_size | default('10m') }}"
+      max-file: "{{ docker_log_max_file | default('3') }}"
+
+# --- Vérification ------------------------------------------------------------------------------
+
+- name: Vérifier que HTTP redirige vers HTTPS (301)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ reverse_proxy_http_port }}/"
+    follow_redirects: none
+    status_code: 301
+  register: reverse_proxy_http_check
+  retries: 10
+  delay: 3
+  until: reverse_proxy_http_check.status == 301
+  changed_when: false
+
+- name: Vérifier que HTTPS répond (certificat auto-signé, validation désactivée)
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ reverse_proxy_https_port }}/login"
+    validate_certs: false
+    status_code: 200
+  register: reverse_proxy_https_check
+  retries: 10
+  delay: 3
+  until: reverse_proxy_https_check.status == 200
+  changed_when: false

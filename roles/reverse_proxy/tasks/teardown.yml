@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+---
+# Suppression du conteneur nginx (appelé par playbooks/teardown.yml).
+# La configuration et le certificat (/opt/nrclip/nginx) sont supprimés avec /opt/nrclip si delete_data.
+
+- name: Chercher le socket Docker
+  ansible.builtin.stat:
+    path: /var/run/docker.sock
+  register: reverse_proxy_docker_socket
+
+- name: Supprimer le conteneur nginx
+  community.docker.docker_container:
+    name: "{{ reverse_proxy_container }}"
+    state: absent
+    force_kill: true
+  when: reverse_proxy_docker_socket.stat.exists
+
+- name: Supprimer l'image nginx
+  community.docker.docker_image:
+    name: "{{ reverse_proxy_image }}"
+    state: absent
+  when: reverse_proxy_docker_socket.stat.exists

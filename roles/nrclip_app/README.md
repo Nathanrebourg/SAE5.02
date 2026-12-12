@@ -1,6 +1,6 @@
 # Rôle `nrclip_app`
 
-> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
+> **État : implémenté (à valider sur les VM).** Les tâches sont écrites ; `ansible-lint` (profil production) et `--syntax-check` passent, mais aucun déploiement réel n'a encore été exécuté sur les VM.
 
 ## Responsabilité
 Déployer l'application NRclip sur vm-app : le **code** (dépôt privé `Nathanrebourg/highlyo`), sa **configuration** (`.env`), le **réseau** et les **volumes** Docker, puis les conteneurs `nrclip-web` et `nrclip-worker-<name>` (un par streamer).
@@ -40,6 +40,16 @@ Variables du projet utilisées : `streamers`, `docker_network_name`, `docker_net
 - accès au dépôt privé : **clé de déploiement en lecture seule** (`nrclip_deploy_key` dans le Vault, modèle dans `examples/vault.example.yml`), écrite sur vm-app dans `nrclip_app_deploy_key_path` (droits `0600`, tâche `no_log: true`) ;
 - **profil de démonstration** : toutes les fonctions non essentielles sont désactivées pour économiser la RAM (Demucs, Whisper sur VOD entières, rediffusions complètes, titres Ollama, shorts des clips viewers, montages VOD automatiques, upload YouTube) ;
 - **limites** : web 2 Go / 1,5 CPU, chaque worker 1,5 Go / 1 CPU.
+
+**Implémentation (points non évidents)** :
+- **Images** : `nrclip-web:<commit>` et `nrclip-worker:<commit>` (12 premiers caractères du commit cloné). Elles ne sont reconstruites que si le code change ; les anciennes images ne sont pas supprimées automatiquement (voir `teardown.yml`).
+- **Un conteneur par streamer** : `nrclip-worker-<name>` reçoit `CHANNEL_NAMES=<channel>` et son propre `monitored_channels.json` monté en lecture seule. Le `.env` du web contient `CHANNEL_NAMES` avec toutes les chaînes.
+- **Sauvegardes de l'application** : la boucle de sauvegarde (`worker/main.py`, `_backup_loop`) tourne dans **chaque** worker (une sauvegarde au démarrage, puis toutes les `BACKUP_INTERVAL_HOURS`). Seul le premier worker de `streamers` garde `nrclip_app_backup_interval_hours` ; les autres reçoivent `nrclip_app_worker_backup_interval_hours_idle` (876000 h). Limite : chaque démarrage d'un worker fait quand même une sauvegarde (élaguée par la rétention).
+- **HTTPS derrière nginx** : le conteneur web reçoit `FORWARDED_ALLOW_IPS=*` pour qu'uvicorn prenne en compte `X-Forwarded-Proto` envoyé par nginx (par défaut il ne fait confiance qu'à `127.0.0.1`). Le cookie de session n'en dépend pas (le drapeau `Secure` est posé par l'application) ; c'est pour les redirections absolues. Sans risque : le web n'est joignable que par nginx et `127.0.0.1`.
+- **Fichier monté dans un volume** : Docker crée un fichier vide `monitored_channels.json` dans le volume `nrclip_data` comme point de montage. Le web le lit vide, retombe sur `CHANNEL_NAMES` (comportement de `load_monitored_channels`) : sans conséquence.
+- **`.env`** : une modification déclenche le redémarrage des conteneurs (handler) ; `docker_container` les recrée aussi lui-même si l'environnement change. Variables ajoutées : `nrclip_app_admin_email` (`ADMIN_EMAIL`, vide), `nrclip_app_display_timezone`, `nrclip_app_web_image`, `nrclip_app_worker_image`, `nrclip_app_worker_backup_interval_hours_idle`.
+- **Clé GitHub** : la clé d'hôte ED25519 de `github.com` est codée en dur dans `vars/main.yml` (pas de `ssh-keyscan`) et écrite dans `/etc/ssh/ssh_known_hosts`.
+- **Vérification finale** : `http://127.0.0.1:8000/login` (page publique), jusqu'à 30 essais espacés de 10 s.
 
 ## Dépendances
 `docker` (moteur + SDK Python) et `streamers` (fichiers de configuration des workers). Dépendance applicative : le web et les workers partagent le volume `nrclip_data` (une seule base SQLite).

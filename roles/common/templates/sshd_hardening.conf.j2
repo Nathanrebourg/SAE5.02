@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Durcissement SSH du projet NRclip (rôle common).
+PasswordAuthentication {{ 'yes' if common_ssh_permit_password_auth | bool else 'no' }}
+KbdInteractiveAuthentication {{ 'yes' if common_ssh_permit_password_auth | bool else 'no' }}
+PermitRootLogin {{ 'yes' if common_ssh_permit_root_login | bool else 'no' }}

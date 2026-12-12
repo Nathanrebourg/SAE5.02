@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 ---
-- name: Test du rôle docker (squelette ansible-galaxy, à adapter)
+- name: Test du rôle docker (modèle ansible-galaxy, à adapter)
   hosts: localhost
   roles:
     - docker

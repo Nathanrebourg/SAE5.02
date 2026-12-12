@@ -1,6 +1,6 @@
 # Rôle `streamers`
 
-> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
+> **État : implémenté (à valider sur les VM).** Les tâches sont écrites ; `ansible-lint` (profil production) et `--syntax-check` passent, mais aucun déploiement réel n'a encore été exécuté sur les VM.
 
 ## Responsabilité
 Traiter la variable `streamers` (`inventory/group_vars/all/vars.yml`) : **une entrée = un worker**. Le rôle sépare la logique « pilotée par les données » (boucle, validation, nettoyage) du déploiement fixe de l'application (`nrclip_app`). Ajouter un streamer ne demande donc **aucune modification de tâche**, seulement une ligne dans la variable.
@@ -19,6 +19,8 @@ Comportement prévu :
 | `streamers_base_dir` | `/opt/nrclip/streamers` | dossier de configuration des workers |
 | `streamers_name_regex` | `^[a-z0-9][a-z0-9_-]*$` | format autorisé pour `name` |
 | `streamers_remove_orphans` | `true` | supprimer les workers retirés de la liste |
+
+**Implémentation** : `monitored_channels.json` est écrit **en place** (`unsafe_writes`) car il est monté seul dans le conteneur : un remplacement atomique changerait d'inode et le conteneur en cours ne verrait pas la modification. Les orphelins sont repérés avec `docker_host_info` (filtre sur le préfixe `nrclip-worker-`) ; l'étape est ignorée si Docker n'est pas encore installé. Variable ajoutée : `streamers_worker_prefix`.
 
 ## Dépendances
 `docker` (pour supprimer d'éventuels conteneurs orphelins). Les conteneurs eux-mêmes sont créés par `nrclip_app`, qui lit les fichiers préparés ici : c'est pourquoi `streamers` passe **avant** `nrclip_app` dans `playbooks/deploy.yml`.

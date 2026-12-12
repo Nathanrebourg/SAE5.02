@@ -1,3 +1,73 @@
 # SPDX-License-Identifier: MIT
 ---
-# ÉTAT : NON IMPLÉMENTÉ (squelette). Comportement prévu : voir roles/streamers/README.md
+# Rôle streamers : valide la variable « streamers » puis prépare un dossier
+# et un monitored_channels.json par streamer (monté dans nrclip-worker-<name>).
+
+- name: Valider la variable streamers (type et unicité des noms)
+  ansible.builtin.assert:
+    that:
+      - streamers is defined
+      - streamers is sequence
+      - streamers is not string
+      - (streamers | map(attribute='name', default='') | list | unique | length) == (streamers | length)
+    fail_msg: "« streamers » doit être une liste d'entrées {name, channel} avec des noms uniques."
+    quiet: true
+
+- name: Valider chaque entrée de streamers (nom conforme, chaîne non vide)
+  ansible.builtin.assert:
+    that:
+      - streamers_item is mapping
+      - streamers_item.name is defined
+      - streamers_item.name is string
+      - streamers_item.name is match(streamers_name_regex)
+      - streamers_item.channel is defined
+      - streamers_item.channel is string
+      - streamers_item.channel | trim | length > 0
+    fail_msg: >-
+      Entrée de streamers invalide : {{ streamers_item }}
+      (name doit respecter {{ streamers_name_regex }}, channel doit être non vide).
+    quiet: true
+  loop: "{{ streamers }}"
+  loop_control:
+    loop_var: streamers_item
+    label: "{{ streamers_item.name | default('?') }}"
+
+- name: Créer le dossier de configuration des workers
+  ansible.builtin.file:
+    path: "{{ streamers_base_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Créer un dossier par streamer
+  ansible.builtin.file:
+    path: "{{ streamers_base_dir }}/{{ streamers_item.name }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ streamers }}"
+  loop_control:
+    loop_var: streamers_item
+    label: "{{ streamers_item.name }}"
+
+# unsafe_writes : le fichier est monté seul (bind mount de fichier) dans le conteneur.
+# Un remplacement atomique (nouvel inode) ne serait pas vu par le conteneur en cours ;
+# l'écriture en place l'est, et le worker relit ce fichier à chaque cycle (~45 s).
+- name: Écrire le monitored_channels.json de chaque streamer
+  ansible.builtin.copy:
+    content: "{{ {'channels': [streamers_item.channel | trim]} | to_nice_json }}\n"
+    dest: "{{ streamers_base_dir }}/{{ streamers_item.name }}/monitored_channels.json"
+    owner: root
+    group: root
+    mode: "0644"
+    unsafe_writes: true
+  loop: "{{ streamers }}"
+  loop_control:
+    loop_var: streamers_item
+    label: "{{ streamers_item.name }}"
+
+- name: Supprimer les streamers retirés de la liste
+  ansible.builtin.import_tasks: orphans.yml
+  when: streamers_remove_orphans | bool

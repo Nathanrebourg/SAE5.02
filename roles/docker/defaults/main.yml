@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 ---
-# Valeurs par défaut PROPOSÉES du rôle docker.
-# Pas encore consommées par des tâches (rôle non implémenté).
+# Valeurs par défaut du rôle docker.
 
 # Dépôt APT officiel Docker pour Ubuntu
 docker_apt_repo_url: https://download.docker.com/linux/ubuntu

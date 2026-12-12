@@ -1,3 +1,57 @@
 # SPDX-License-Identifier: MIT
 ---
-# ÉTAT : NON IMPLÉMENTÉ (squelette). Comportement prévu : voir roles/common/README.md
+# Rôle common : socle commun de vm-app et vm-backup.
+# Ordre voulu : paquets -> fuseau -> SSH -> UFW (le port 22 est autorisé AVANT l'activation).
+
+- name: Vérifier que l'utilisateur de connexion existe (créé par cloud-init, non recréé ici)
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ansible_user }}"
+
+- name: Mettre à jour le cache APT et installer les paquets de base
+  ansible.builtin.apt:
+    name: "{{ common_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Régler le fuseau horaire
+  community.general.timezone:
+    name: "{{ common_timezone }}"
+
+# Le fichier porte le préfixe « 00- » : sshd retient la PREMIÈRE valeur rencontrée
+# et lit les fichiers de sshd_config.d dans l'ordre alphabétique. Le fichier
+# 50-cloud-init.conf des images cloud (PasswordAuthentication yes) passerait sinon avant.
+- name: Durcir SSH (fichier drop-in validé par sshd -t)
+  ansible.builtin.template:
+    src: sshd_hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-nrclip-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Redémarrer ssh
+
+- name: Autoriser les ports TCP ouverts en entrée (SSH toujours en premier, avant l'activation d'UFW)
+  community.general.ufw:
+    rule: allow
+    port: "{{ common_ufw_port_item | string }}"
+    proto: tcp
+  loop: "{{ (common_ufw_allowed_tcp_ports + common_ufw_extra_tcp_ports) | unique }}"
+  loop_control:
+    loop_var: common_ufw_port_item
+
+- name: Politique UFW par défaut, entrée refusée
+  community.general.ufw:
+    default: deny
+    direction: incoming
+
+- name: Politique UFW par défaut, sortie autorisée
+  community.general.ufw:
+    default: allow
+    direction: outgoing
+
+- name: Activer UFW
+  community.general.ufw:
+    state: enabled
+  when: common_ufw_enabled | bool

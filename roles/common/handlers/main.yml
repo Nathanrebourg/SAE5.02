@@ -1,3 +1,7 @@
 # SPDX-License-Identifier: MIT
 ---
-# handlers du rôle common : aucun pour l'instant (à compléter avec les tâches).
+# Sur Ubuntu 24.04 le service s'appelle « ssh » (et non « sshd »).
+- name: Redémarrer ssh
+  ansible.builtin.service:
+    name: ssh
+    state: restarted

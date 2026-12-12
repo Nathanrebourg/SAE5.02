@@ -1,0 +1,8 @@
+---
+# Configuration d'ansible-lint : profil le plus strict (production).
+profile: production
+
+exclude_paths:
+  - .git/
+  - vm/            # fichiers cloud-init, pas du code Ansible
+  - examples/      # modèle factice de Vault, non chargé par Ansible

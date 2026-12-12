@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 ---
-# Valeurs par défaut PROPOSÉES du rôle streamers.
-# Pas encore consommées par des tâches (rôle non implémenté).
+# Valeurs par défaut du rôle streamers.
 # La liste des streamers elle-même (variable « streamers ») est dans
 # inventory/group_vars/all/vars.yml.
 
@@ -13,3 +12,7 @@ streamers_name_regex: '^[a-z0-9][a-z0-9_-]*$'
 
 # Supprimer les workers des streamers retirés de la liste ?
 streamers_remove_orphans: true
+
+# Préfixe des conteneurs workers (identique à nrclip_app_worker_prefix) :
+# sert à repérer les conteneurs orphelins nrclip-worker-<name>.
+streamers_worker_prefix: "{{ nrclip_app_worker_prefix | default('nrclip-worker') }}"

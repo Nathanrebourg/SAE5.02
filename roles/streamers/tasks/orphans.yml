@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+---
+# Suppression des conteneurs nrclip-worker-* et des dossiers des streamers retirés.
+
+- name: Chercher le socket Docker (Docker peut ne pas être installé)
+  ansible.builtin.stat:
+    path: /var/run/docker.sock
+  register: streamers_docker_socket
+
+- name: Lister les conteneurs workers existants (arrêtés compris)
+  community.docker.docker_host_info:
+    containers: true
+    containers_all: true
+    containers_filters:
+      name: "{{ streamers_worker_prefix }}-"
+  register: streamers_host_info
+  when: streamers_docker_socket.stat.exists
+
+- name: Calculer les conteneurs workers orphelins
+  ansible.builtin.set_fact:
+    streamers_orphan_containers: >-
+      {{ streamers_host_info.containers | default([])
+         | map(attribute='Names') | map('first') | map('regex_replace', '^/', '') | list
+         | select('match', '^' ~ (streamers_worker_prefix | regex_escape) ~ '-')
+         | difference(streamers | map(attribute='name') | map('regex_replace', '^', streamers_worker_prefix ~ '-') | list) }}
+
+- name: Supprimer les conteneurs workers orphelins
+  community.docker.docker_container:
+    name: "{{ streamers_orphan_item }}"
+    state: absent
+  loop: "{{ streamers_orphan_containers }}"
+  loop_control:
+    loop_var: streamers_orphan_item
+
+- name: Lister les dossiers de configuration existants
+  ansible.builtin.find:
+    paths: "{{ streamers_base_dir }}"
+    file_type: directory
+  register: streamers_existing_dirs
+
+- name: Supprimer les dossiers des streamers retirés
+  ansible.builtin.file:
+    path: "{{ streamers_dir_item }}"
+    state: absent
+  loop: "{{ streamers_existing_dirs.files | map(attribute='path') | list }}"
+  loop_control:
+    loop_var: streamers_dir_item
+  when: (streamers_dir_item | basename) not in (streamers | map(attribute='name') | list)

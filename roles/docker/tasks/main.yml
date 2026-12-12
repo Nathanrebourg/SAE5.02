@@ -1,3 +1,94 @@
 # SPDX-License-Identifier: MIT
 ---
-# ÉTAT : NON IMPLÉMENTÉ (squelette). Comportement prévu : voir roles/docker/README.md
+# Rôle docker : Docker Engine depuis le dépôt APT officiel, daemon.json, groupe docker.
+
+- name: Créer le dossier des clés APT
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# get_url ne retélécharge pas un fichier déjà présent (force: false) : idempotent.
+- name: Récupérer la clé GPG officielle de Docker
+  ansible.builtin.get_url:
+    url: "{{ docker_apt_repo_url }}/gpg"
+    dest: "{{ docker_apt_keyring }}"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+
+# deb822_repository (apt_repository est déprécié) a besoin de python3-debian sur la cible.
+- name: Installer les prérequis du module deb822_repository
+  ansible.builtin.apt:
+    name: "{{ docker_repo_prerequisites }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Déclarer le dépôt APT officiel de Docker
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: "{{ docker_apt_repo_url }}"
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: "{{ docker_apt_arch }}"
+    signed_by: "{{ docker_apt_keyring }}"
+    state: present
+    enabled: true
+  register: docker_repo
+
+# noqa no-handler : doit s'exécuter AVANT l'installation qui suit (un handler viendrait trop tard).
+# deb822_repository ne met pas le cache à jour : sans cela, docker-ce serait introuvable
+# à la première installation (le cache de moins d'une heure serait jugé valide).
+- name: Mettre à jour le cache APT après l'ajout du dépôt  # noqa: no-handler
+  ansible.builtin.apt:
+    update_cache: true
+  when: docker_repo is changed
+
+- name: Installer Docker et le SDK Python
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Créer le dossier de configuration du démon
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configurer le démon Docker (rotation des journaux, DNS)
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Redémarrer docker
+
+- name: Activer et démarrer le service Docker
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+# Le démon doit avoir sa configuration définitive avant que les rôles suivants
+# (streamers, nrclip_app, reverse_proxy) ne créent des conteneurs.
+- name: Appliquer tout de suite un éventuel redémarrage de Docker
+  ansible.builtin.meta: flush_handlers
+
+- name: Ajouter les utilisateurs au groupe docker
+  ansible.builtin.user:
+    name: "{{ docker_user_item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users }}"
+  loop_control:
+    loop_var: docker_user_item

@@ -1,0 +1,5 @@
+{{ {
+  'log-driver': 'json-file',
+  'log-opts': {'max-size': docker_log_max_size | string, 'max-file': docker_log_max_file | string},
+  'dns': docker_dns_servers
+} | to_nice_json }}

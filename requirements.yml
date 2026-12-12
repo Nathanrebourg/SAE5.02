@@ -1,8 +1,12 @@
 ---
-# Collections Ansible nécessaires (prévu : utilisées par les rôles une fois implémentés).
+# Collections Ansible utilisées par les rôles.
 # Installation : ansible-galaxy collection install -r requirements.yml
 collections:
-  - name: community.docker      # docker_network, docker_container, docker_image, docker_volume
-  - name: community.general     # ufw, ...
-  - name: community.crypto      # certificat TLS auto-signé (openssl_*)
-  - name: ansible.posix         # synchronize (rsync), authorized_key
+  - name: community.docker      # docker_network, docker_volume, docker_image, docker_container, docker_host_info
+    version: ">=3.10.0"
+  - name: community.general     # ufw, timezone
+    version: ">=8.0.0"
+  - name: community.crypto      # certificat TLS auto-signé (openssl_*), clé SSH (openssh_keypair)
+    version: ">=2.15.0"
+  - name: ansible.posix         # authorized_key
+    version: ">=1.5.0"

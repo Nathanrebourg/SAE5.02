@@ -1,6 +1,6 @@
 # Rôle `common`
 
-> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
+> **État : implémenté (à valider sur les VM).** Les tâches sont écrites ; `ansible-lint` (profil production) et `--syntax-check` passent, mais aucun déploiement réel n'a encore été exécuté sur les VM.
 
 ## Responsabilité
 Préparer **toutes** les VM (vm-app et vm-backup) avant tout le reste : c'est le socle commun. Il est séparé des autres rôles parce qu'il s'applique aux deux machines, alors que Docker, nginx et l'application ne concernent que vm-app.
@@ -21,6 +21,8 @@ Comportement prévu :
 | `common_ufw_enabled` | `true` | activer UFW |
 | `common_ufw_allowed_tcp_ports` | `[22]` | ports toujours ouverts |
 | `common_ufw_extra_tcp_ports` | `[]` (surchargé à `[80, 443]` pour le groupe `app` dans `inventory/group_vars/app.yml`) | ports supplémentaires |
+
+**Implémentation** : le durcissement SSH est un fichier drop-in `/etc/ssh/sshd_config.d/00-nrclip-hardening.conf`, validé par `sshd -t`, avec redémarrage du service `ssh` par un handler. Il est préfixé `00-` car sshd garde la première valeur lue : l'image cloud contient `50-cloud-init.conf` (`PasswordAuthentication yes`), qui l'emporterait sinon. UFW : les ports (22 + extra) sont autorisés **avant** l'activation, pour ne pas se couper de la VM.
 
 ## Dépendances
 Aucune (premier rôle exécuté, sur le groupe `all`).

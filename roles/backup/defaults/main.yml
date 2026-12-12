@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: MIT
 ---
-# Valeurs par défaut PROPOSÉES du rôle backup.
-# Pas encore consommées par des tâches (rôle non implémenté).
+# Valeurs par défaut du rôle backup.
 # La rétention (backup_retention_days) est dans inventory/group_vars/all/vars.yml.
 
 # --- Côté vm-backup ---
 # Utilisateur de réception sur vm-backup : l'utilisateur existant nathan (sudo sans mot de passe),
-# pas de compte dédié. La clé de vm-app sera restreinte si besoin (option restrict= de authorized_keys).
+# pas de compte dédié. La clé de vm-app est restreinte si besoin (option restrict= de authorized_keys).
 backup_remote_user: "{{ ansible_user }}"
 backup_remote_dir: /srv/nrclip-backups
 
@@ -23,3 +22,19 @@ backup_cron_hour: "3"
 
 # Vérifier chaque copie avec « PRAGMA integrity_check » sur vm-backup
 backup_verify_integrity: true
+
+# --- Compléments ---
+# Adresse de vm-backup (premier hôte du groupe « backup »)
+backup_remote_host: "{{ hostvars[groups['backup'][0]]['ansible_host'] | default(groups['backup'][0]) }}"
+# Fichier known_hosts dédié à la copie (clé d'hôte de vm-backup, issue des faits Ansible)
+backup_known_hosts_path: "/home/{{ ansible_user }}/.ssh/nrclip_backup_known_hosts"
+# Options de la clé de vm-app dans authorized_keys de vm-backup (« restrict » : ni pty ni redirections)
+backup_authorized_key_options: restrict
+# Base SQLite vivante, vue depuis l'hôte (volume Docker nrclip_data)
+backup_db_path: "/var/lib/docker/volumes/{{ nrclip_app_data_volume | default('nrclip_data') }}/_data/db.sqlite3"
+# Étiquette des messages envoyés au journal (journalctl -t nrclip-backup)
+backup_log_tag: nrclip-backup
+# Conteneurs applicatifs (restauration) : web + un worker par streamer
+backup_web_container: "{{ nrclip_app_web_container | default('nrclip-web') }}"
+backup_worker_prefix: "{{ nrclip_app_worker_prefix | default('nrclip-worker') }}"
+backup_web_port: "{{ nrclip_app_web_port | default(8000) }}"

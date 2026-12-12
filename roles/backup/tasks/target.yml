@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+---
+# Côté vm-backup : dossier de destination (sqlite3 et rsync viennent du rôle common).
+# La clé publique de vm-app est autorisée depuis source.yml (delegate_to), car elle n'existe
+# qu'une fois générée sur vm-app. La rétention est appliquée par le script de vm-app.
+
+- name: Créer le dossier de réception des sauvegardes
+  ansible.builtin.file:
+    path: "{{ backup_remote_dir }}"
+    state: directory
+    owner: "{{ backup_remote_user }}"
+    group: "{{ backup_remote_user }}"
+    mode: "0750"

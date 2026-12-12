@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+---
+# Nettoyage lié à delete_data (appelé par playbooks/teardown.yml ; sans effet sinon).
+
+- name: Supprimer la planification de la copie (vm-app)
+  ansible.builtin.cron:
+    name: "NRclip : copie des sauvegardes vers vm-backup"
+    user: "{{ ansible_user }}"
+    state: absent
+  when:
+    - "'app' in group_names"
+    - delete_data | default(false) | bool
+
+- name: Supprimer les sauvegardes de vm-backup
+  ansible.builtin.file:
+    path: "{{ backup_remote_dir }}"
+    state: absent
+  when:
+    - "'backup' in group_names"
+    - delete_data | default(false) | bool

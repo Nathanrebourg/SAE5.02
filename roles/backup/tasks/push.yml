@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+---
+# Copie immédiate vers vm-backup (même script que le cron), exécutée par l'utilisateur de connexion.
+
+- name: Lancer le script de copie vers vm-backup
+  ansible.builtin.command: "{{ backup_script_path }}"
+  become: false
+  register: backup_push_result
+  changed_when: backup_push_result.stdout is not search('(?m)^0 fichier\(s\) copié')
+
+- name: Afficher le compte rendu de la copie
+  ansible.builtin.debug:
+    var: backup_push_result.stdout_lines

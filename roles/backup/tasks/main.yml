@@ -1,3 +1,13 @@
 # SPDX-License-Identifier: MIT
 ---
-# ÉTAT : NON IMPLÉMENTÉ (squelette). Comportement prévu : voir roles/backup/README.md
+# Rôle backup : réception sur vm-backup, copie planifiée depuis vm-app.
+# Le play s'applique à « all » ; les tâches sont filtrées selon le groupe.
+# import_tasks (statique) : les tags de rôle de deploy.yml s'appliquent aux tâches importées.
+
+- name: Préparer vm-backup (dossier de réception)
+  ansible.builtin.import_tasks: target.yml
+  when: "'backup' in group_names"
+
+- name: Préparer vm-app (clé SSH, script, cron)
+  ansible.builtin.import_tasks: source.yml
+  when: "'app' in group_names"

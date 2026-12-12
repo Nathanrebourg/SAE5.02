@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+---
+# Instantané immédiat et cohérent de la base vivante (API de sauvegarde en ligne de SQLite,
+# la même que celle de l'application) dans le dossier source des sauvegardes.
+
+- name: Vérifier que la base de l'application existe
+  ansible.builtin.stat:
+    path: "{{ backup_db_path }}"
+  register: backup_db_stat
+
+- name: Refuser de continuer sans base
+  ansible.builtin.assert:
+    that: backup_db_stat.stat.exists
+    fail_msg: "Base introuvable : {{ backup_db_path }} (application non déployée ?)"
+    quiet: true
+
+- name: Relever l'heure (UTC) de l'instantané
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - date_time
+
+- name: Déterminer le nom du fichier d'instantané (db_AAAAMMJJ_HHMMSS.sqlite3, UTC)
+  ansible.builtin.set_fact:
+    backup_snapshot_file: "db_{{ ansible_facts['date_time']['iso8601_basic_short'] | replace('T', '_') }}.sqlite3"
+
+- name: Créer l'instantané de la base (sqlite3 .backup)
+  ansible.builtin.command:
+    argv:
+      - sqlite3
+      - "{{ backup_db_path }}"
+      - ".backup '{{ backup_source_dir }}/{{ backup_snapshot_file }}'"
+    creates: "{{ backup_source_dir }}/{{ backup_snapshot_file }}"
+
+- name: Contrôler l'intégrité de l'instantané
+  ansible.builtin.command:
+    argv:
+      - sqlite3
+      - "{{ backup_source_dir }}/{{ backup_snapshot_file }}"
+      - PRAGMA integrity_check
+  register: backup_snapshot_check
+  changed_when: false
+  failed_when: backup_snapshot_check.stdout | trim != 'ok'
+
+- name: Afficher le fichier produit
+  ansible.builtin.debug:
+    msg: "Instantané créé : {{ backup_source_dir }}/{{ backup_snapshot_file }} (integrity_check : ok)"

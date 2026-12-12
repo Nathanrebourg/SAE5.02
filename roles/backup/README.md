@@ -1,6 +1,6 @@
 # Rôle `backup`
 
-> **État : NON IMPLÉMENTÉ** (squelette `ansible-galaxy`). Ce document décrit le comportement **prévu** ; `tasks/main.yml` est encore vide. Les valeurs par défaut de `defaults/main.yml` sont des propositions pas encore consommées par des tâches.
+> **État : implémenté (à valider sur les VM).** Les tâches sont écrites ; `ansible-lint` (profil production) et `--syntax-check` passent, mais aucun déploiement réel n'a encore été exécuté sur les VM.
 
 ## Responsabilité
 Mettre les sauvegardes **hors de vm-app**. L'application sauvegarde déjà sa base SQLite une fois par jour (`BACKUP_INTERVAL_HOURS=24`, rétention `BACKUP_RETENTION_DAYS`) dans `/data/backups`, c'est-à-dire sur le même disque que la base. Ce rôle copie ces fichiers vers vm-backup et gère leur rétention et leur restauration. Il est séparé de `nrclip_app` car il concerne deux machines (le play s'applique à `all`) et peut évoluer indépendamment de l'application.
@@ -33,6 +33,14 @@ Comportement prévu, **côté vm-backup** (`'backup' in group_names`) :
 | `restore_backup_file` | *(obligatoire pour restore.yml)* | fichier à restaurer |
 
 **Décision** : pas de compte dédié, on réutilise `nathan` (déjà créé par cloud-init, `sudo` sans mot de passe) pour limiter le nombre de comptes. La clé SSH de vm-app peut être restreinte dans `authorized_keys` (option `restrict`, commande forcée) si l'on veut limiter ce qu'elle peut faire.
+
+**Implémentation** :
+- clé SSH ed25519 générée **sur vm-app** (`openssh_keypair`, backend `ssh-keygen`), puis autorisée sur vm-backup par `authorized_key` en `delegate_to` (option `restrict`) : c'est ce qui règle l'ordre alors que le play s'applique à `all` ;
+- clé d'hôte de vm-backup prise dans les faits Ansible (`ssh_host_pub_keys`, collectés par `setup` délégué) et écrite dans un `known_hosts` dédié : pas de `ssh-keyscan` ;
+- le script `nrclip-backup-push.sh` (rsync, `PRAGMA integrity_check` sur vm-backup des seuls fichiers copiés, rétention par `find -mtime`, messages dans le journal : `journalctl -t nrclip-backup`) applique **aussi** la rétention de vm-backup, par SSH ; aucun cron n'est installé sur vm-backup ;
+- `playbooks/backup.yml` : instantané `sqlite3 .backup` de la base vivante (`/var/lib/docker/volumes/nrclip_data/_data/db.sqlite3`, fichier `db_AAAAMMJJ_HHMMSS.sqlite3` en UTC), copie, vérification sur vm-backup ;
+- `playbooks/restore.yml` : voir `tasks/restore.yml` (copie de sécurité `db.sqlite3.pre-restore-<horodatage>` dans le volume) ;
+- variables ajoutées : `backup_remote_host`, `backup_known_hosts_path`, `backup_authorized_key_options`, `backup_db_path`, `backup_log_tag`.
 
 ## Dépendances
 `common` (rsync, SSH, pare-feu) ; `nrclip_app` pour la présence du dossier source. Si vm-backup est injoignable, l'application continue de fonctionner et conserve ses propres sauvegardes locales ; la copie est simplement en échec (visible dans le journal cron).

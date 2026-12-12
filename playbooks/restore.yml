@@ -1,5 +1,10 @@
 ---
-# Restauration d'une sauvegarde sélectionnée (à implémenter avec le rôle backup).
+# Restauration d'une sauvegarde choisie :
+#   ansible-playbook playbooks/restore.yml -e restore_backup_file=db_AAAAMMJJ_HHMMSS.sqlite3
 - name: Restauration d'une sauvegarde
   hosts: app
-  tasks: []
+  tasks:
+    - name: Restaurer la base
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: restore.yml

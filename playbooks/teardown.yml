@@ -1,6 +1,38 @@
 ---
-# Suppression des ressources applicatives. Les volumes sont conservés par défaut ;
-# leur effacement exigera une variable explicite (ex. -e delete_data=true).
-- name: Suppression des ressources du projet
+# Suppression des ressources applicatives (conteneurs web, workers et nginx, réseau, images).
+# Le volume nrclip_data, /opt/nrclip et les sauvegardes sont CONSERVÉS,
+# sauf avec -e delete_data=true (qui supprime aussi les sauvegardes de vm-backup).
+- name: Suppression des ressources du projet sur vm-app
   hosts: app
-  tasks: []
+  tasks:
+    - name: Supprimer le conteneur nginx
+      ansible.builtin.import_role:
+        name: reverse_proxy
+        tasks_from: teardown.yml
+
+    - name: Supprimer les conteneurs, le réseau et les images de l'application
+      ansible.builtin.import_role:
+        name: nrclip_app
+        tasks_from: teardown.yml
+
+    - name: Supprimer la planification de la copie (delete_data uniquement)
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: teardown.yml
+
+    - name: Indiquer ce qui est conservé
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'delete_data=true : volume nrclip_data, /opt/nrclip et sauvegardes supprimés.'
+             if (delete_data | default(false) | bool) else
+             'Conservés : volume nrclip_data, /opt/nrclip (code, .env, sauvegardes locales, vidéos),
+             sauvegardes de vm-backup. Pour tout effacer : -e delete_data=true.' }}
+
+- name: Suppression des sauvegardes sur vm-backup (delete_data uniquement)
+  hosts: backup
+  gather_facts: false
+  tasks:
+    - name: Supprimer le dossier de sauvegarde
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: teardown.yml

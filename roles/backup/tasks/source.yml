@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+---
+# Côté vm-app : clé SSH dédiée, autorisation sur vm-backup, script de copie, cron.
+# Les fichiers de l'utilisateur de connexion sont gérés sans élévation (become: false).
+
+- name: Créer le dossier .ssh de l'utilisateur
+  ansible.builtin.file:
+    path: "{{ backup_ssh_key_path | dirname }}"
+    state: directory
+    mode: "0700"
+  become: false
+
+- name: Générer la clé SSH dédiée à la copie des sauvegardes (ed25519)
+  community.crypto.openssh_keypair:
+    path: "{{ backup_ssh_key_path }}"
+    type: ed25519
+    comment: "nrclip-backup@{{ inventory_hostname }}"
+    backend: opensshbin
+    mode: "0600"
+  become: false
+  register: backup_keypair
+
+- name: Autoriser la clé publique de vm-app sur vm-backup
+  ansible.posix.authorized_key:
+    user: "{{ backup_remote_user }}"
+    key: "{{ backup_keypair.public_key }}"
+    key_options: "{{ backup_authorized_key_options }}"
+    state: present
+  delegate_to: "{{ groups['backup'][0] }}"
+
+- name: Collecter la clé d'hôte SSH de vm-backup (faits Ansible, sans ssh-keyscan)
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - ssh_host_pub_keys
+  delegate_to: "{{ groups['backup'][0] }}"
+  delegate_facts: true
+
+- name: Enregistrer la clé d'hôte de vm-backup dans le known_hosts dédié
+  ansible.builtin.known_hosts:
+    path: "{{ backup_known_hosts_path }}"
+    name: "{{ backup_remote_host }}"
+    key: "{{ backup_remote_host }} ssh-ed25519 {{ hostvars[groups['backup'][0]]['ansible_facts']['ssh_host_key_ed25519_public'] }}"
+    state: present
+  become: false
+
+- name: Déployer le script de copie des sauvegardes
+  ansible.builtin.template:
+    src: nrclip-backup-push.sh.j2
+    dest: "{{ backup_script_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Planifier la copie des sauvegardes (cron)
+  ansible.builtin.cron:
+    name: "NRclip : copie des sauvegardes vers vm-backup"
+    user: "{{ ansible_user }}"
+    hour: "{{ backup_cron_hour }}"
+    minute: "{{ backup_cron_minute }}"
+    job: "{{ backup_script_path }}"

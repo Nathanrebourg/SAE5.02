@@ -1,5 +1,20 @@
 ---
-# Déclenchement manuel d'une sauvegarde (à implémenter avec le rôle backup).
+# Sauvegarde manuelle immédiate : instantané sûr de la base, copie vers vm-backup, vérification.
+# Prérequis : deploy.yml déjà passé (clé SSH, script, dossier de réception).
 - name: Sauvegarde manuelle de la base SQLite
   hosts: app
-  tasks: []
+  tasks:
+    - name: Créer l'instantané de la base
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: snapshot.yml
+
+    - name: Copier vers vm-backup
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: push.yml
+
+    - name: Vérifier le fichier sur vm-backup
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: verify.yml

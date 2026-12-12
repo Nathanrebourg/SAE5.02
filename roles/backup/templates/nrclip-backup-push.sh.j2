@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Copie les sauvegardes SQLite de vm-app vers vm-backup (rsync sur SSH), vérifie leur
+# intégrité sur vm-backup, puis applique la rétention. Messages dans le journal (logger).
+set -euo pipefail
+
+SOURCE_DIR="{{ backup_source_dir }}"
+PATTERN="{{ backup_file_pattern }}"
+REMOTE="{{ backup_remote_user }}@{{ backup_remote_host }}"
+REMOTE_DIR="{{ backup_remote_dir }}"
+RETENTION_DAYS="{{ backup_retention_days }}"
+VERIFY="{{ 'true' if backup_verify_integrity | bool else 'false' }}"
+TAG="{{ backup_log_tag }}"
+SSH_CMD="ssh -i {{ backup_ssh_key_path }} -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile={{ backup_known_hosts_path }}"
+
+log() {
+  logger -t "$TAG" -- "$*"
+  echo "$*"
+}
+trap 'log "ERREUR : la copie vers vm-backup a échoué (ligne $LINENO)"' ERR
+
+log "début : $SOURCE_DIR/$PATTERN -> $REMOTE:$REMOTE_DIR/"
+
+# 1. Copie (seuls les fichiers nouveaux ou modifiés sont transférés ; --out-format liste leurs noms).
+#    Affectation directe (et non « < <(...) ») pour que set -e voie un échec de rsync.
+output="$(rsync -a --no-owner --no-group \
+  --include="$PATTERN" --exclude='*' --out-format='%n' \
+  -e "$SSH_CMD" "$SOURCE_DIR/" "$REMOTE:$REMOTE_DIR/")"
+copied=()
+while IFS= read -r name; do
+  # on ignore les lignes vides et les répertoires (« ./ »)
+  if [ -n "$name" ] && [[ "$name" != */ ]]; then
+    copied+=("$name")
+  fi
+done <<< "$output"
+# Comptage sans la syntaxe de longueur de tableau de bash : sa séquence d'ouverture est un commentaire Jinja2.
+count=0
+for _ in "${copied[@]}"; do count=$((count + 1)); done
+log "$count fichier(s) copié(s)"
+
+# 2. Intégrité SQLite, sur vm-backup, des fichiers qui viennent d'être copiés
+if [ "$VERIFY" = "true" ]; then
+  for name in "${copied[@]}"; do
+    if ! [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+      log "nom de fichier inattendu ignoré : $name"
+      continue
+    fi
+    result="$($SSH_CMD "$REMOTE" "sqlite3 '$REMOTE_DIR/$name' 'PRAGMA integrity_check'")"
+    if [ "$result" != "ok" ]; then
+      log "ERREUR : integrity_check de $name = $result"
+      exit 1
+    fi
+    log "integrity_check ok : $name"
+  done
+fi
+
+# 3. Rétention sur vm-backup
+$SSH_CMD "$REMOTE" "find '$REMOTE_DIR' -maxdepth 1 -type f -name '$PATTERN' -mtime +$RETENTION_DAYS -delete"
+log "rétention appliquée (> $RETENTION_DAYS jours)"
+log "fin"

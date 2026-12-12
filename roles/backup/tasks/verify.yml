@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+---
+# Vérification sur vm-backup du fichier d'instantané (variable backup_snapshot_file).
+
+- name: Chercher le fichier sur vm-backup
+  ansible.builtin.stat:
+    path: "{{ backup_remote_dir }}/{{ backup_snapshot_file }}"
+  delegate_to: "{{ groups['backup'][0] }}"
+  register: backup_remote_stat
+
+- name: Exiger la présence du fichier sur vm-backup
+  ansible.builtin.assert:
+    that: backup_remote_stat.stat.exists
+    fail_msg: "{{ backup_snapshot_file }} est absent de {{ backup_remote_dir }} sur vm-backup."
+    quiet: true
+
+- name: Contrôler l'intégrité de la copie sur vm-backup
+  ansible.builtin.command:
+    argv:
+      - sqlite3
+      - "{{ backup_remote_dir }}/{{ backup_snapshot_file }}"
+      - PRAGMA integrity_check
+  delegate_to: "{{ groups['backup'][0] }}"
+  register: backup_remote_check
+  changed_when: false
+  failed_when: backup_remote_check.stdout | trim != 'ok'
+
+- name: Afficher le fichier présent sur vm-backup
+  ansible.builtin.debug:
+    msg: >-
+      {{ groups['backup'][0] }}:{{ backup_remote_dir }}/{{ backup_snapshot_file }}
+      ({{ backup_remote_stat.stat.size }} octets, integrity_check : ok)

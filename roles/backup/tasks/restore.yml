@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: MIT
+---
+# Restauration de la base à partir du fichier restore_backup_file (nom seul, sans chemin).
+# Exécuté sur vm-app. Cherche d'abord dans backup_source_dir, sinon récupère depuis vm-backup.
+
+- name: Exiger restore_backup_file (nom d'un fichier de sauvegarde)
+  ansible.builtin.assert:
+    that:
+      - restore_backup_file is defined
+      - restore_backup_file is string
+      - restore_backup_file is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+    fail_msg: "Indiquer le fichier avec -e restore_backup_file=db_AAAAMMJJ_HHMMSS.sqlite3 (nom seul, sans chemin)."
+    quiet: true
+
+- name: Chercher le fichier dans le dossier des sauvegardes de vm-app
+  ansible.builtin.stat:
+    path: "{{ backup_source_dir }}/{{ restore_backup_file }}"
+  register: backup_restore_local
+
+- name: Chercher le fichier sur vm-backup
+  ansible.builtin.stat:
+    path: "{{ backup_remote_dir }}/{{ restore_backup_file }}"
+  delegate_to: "{{ groups['backup'][0] }}"
+  register: backup_restore_remote
+  when: not backup_restore_local.stat.exists
+
+- name: Exiger que le fichier existe quelque part
+  ansible.builtin.assert:
+    that: backup_restore_local.stat.exists or backup_restore_remote.stat.exists
+    fail_msg: "{{ restore_backup_file }} introuvable dans {{ backup_source_dir }} (vm-app) et dans {{ backup_remote_dir }} (vm-backup)."
+    quiet: true
+
+- name: Récupérer le fichier depuis vm-backup (rsync sur SSH)
+  ansible.builtin.command:
+    argv:
+      - rsync
+      - -t
+      - -e
+      - >-
+        ssh -i {{ backup_ssh_key_path }} -o BatchMode=yes -o IdentitiesOnly=yes
+        -o StrictHostKeyChecking=yes -o UserKnownHostsFile={{ backup_known_hosts_path }}
+      - "{{ backup_remote_user }}@{{ backup_remote_host }}:{{ backup_remote_dir }}/{{ restore_backup_file }}"
+      - "{{ backup_source_dir }}/{{ restore_backup_file }}"
+    creates: "{{ backup_source_dir }}/{{ restore_backup_file }}"
+  when: not backup_restore_local.stat.exists
+
+- name: Contrôler l'intégrité du fichier à restaurer
+  ansible.builtin.command:
+    argv:
+      - sqlite3
+      - "{{ backup_source_dir }}/{{ restore_backup_file }}"
+      - PRAGMA integrity_check
+  register: backup_restore_check
+  changed_when: false
+  failed_when: backup_restore_check.stdout | trim != 'ok'
+
+- name: Relever l'heure (UTC) pour nommer la copie de sécurité
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - date_time
+
+- name: Lister les conteneurs web et workers (arrêtés compris)
+  community.docker.docker_host_info:
+    containers: true
+    containers_all: true
+    containers_filters:
+      name: "nrclip-"
+  register: backup_restore_host_info
+
+- name: Retenir les conteneurs applicatifs (web et workers, pas nginx)
+  ansible.builtin.set_fact:
+    backup_restore_containers: >-
+      {{ backup_restore_host_info.containers | default([])
+         | map(attribute='Names') | map('first') | map('regex_replace', '^/', '') | list
+         | select('match', '^(' ~ (backup_web_container | regex_escape) ~ '|' ~ (backup_worker_prefix | regex_escape) ~ '-.+)$')
+         | list }}
+
+- name: Arrêter le web et tous les workers
+  community.docker.docker_container:
+    name: "{{ backup_restore_item }}"
+    state: stopped
+    stop_timeout: 30
+  loop: "{{ backup_restore_containers }}"
+  loop_control:
+    loop_var: backup_restore_item
+
+- name: Chercher la base courante
+  ansible.builtin.stat:
+    path: "{{ backup_db_path }}"
+  register: backup_restore_db
+
+- name: Sauvegarder la base courante avant remplacement
+  when: backup_restore_db.stat.exists
+  block:
+    - name: Copie de sécurité par l'API de sauvegarde SQLite
+      ansible.builtin.command:
+        argv:
+          - sqlite3
+          - "{{ backup_db_path }}"
+          - ".backup '{{ backup_db_path }}.pre-restore-{{ ansible_facts['date_time']['iso8601_basic_short'] | replace('T', '_') }}'"
+        creates: "{{ backup_db_path }}.pre-restore-{{ ansible_facts['date_time']['iso8601_basic_short'] | replace('T', '_') }}"
+  rescue:
+    - name: Copie de sécurité simple du fichier (base illisible par SQLite)
+      ansible.builtin.copy:
+        src: "{{ backup_db_path }}"
+        dest: "{{ backup_db_path }}.pre-restore-{{ ansible_facts['date_time']['iso8601_basic_short'] | replace('T', '_') }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Remplacer la base par la sauvegarde choisie
+  ansible.builtin.copy:
+    src: "{{ backup_source_dir }}/{{ restore_backup_file }}"
+    dest: "{{ backup_db_path }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Supprimer les fichiers WAL et SHM de l'ancienne base
+  ansible.builtin.file:
+    path: "{{ backup_db_path }}{{ backup_restore_suffix_item }}"
+    state: absent
+  loop:
+    - -wal
+    - -shm
+  loop_control:
+    loop_var: backup_restore_suffix_item
+
+- name: Redémarrer le web et les workers
+  community.docker.docker_container:
+    name: "{{ backup_restore_item }}"
+    state: started
+  loop: "{{ backup_restore_containers }}"
+  loop_control:
+    loop_var: backup_restore_item
+
+- name: Vérifier que le web répond après la restauration
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ backup_web_port }}/login"
+    follow_redirects: none
+    status_code: [200, 302, 303, 307]
+  register: backup_restore_http
+  retries: 30
+  delay: 10
+  until: backup_restore_http.status in [200, 302, 303, 307]
+  changed_when: false
+
+- name: Résumé de la restauration
+  ansible.builtin.debug:
+    msg: >-
+      Base restaurée depuis {{ restore_backup_file }}.
+      Ancienne base conservée : {{ backup_db_path }}.pre-restore-* (si elle existait).

@@ -29,3 +29,6 @@ vault.plain.yml
 Thumbs.db
 *.swp
 *.log
+
+# Fichier Vault local chiffré (dépôt public : non versionné)
+inventory/group_vars/all/vault.yml

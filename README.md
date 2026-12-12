@@ -2,7 +2,7 @@
 
 Déploiement **automatisé et sécurisé** de **NRclip** avec **Ansible** : deux VM Ubuntu Server, Docker, un conteneur *worker* par streamer, un reverse proxy nginx en HTTPS et une sauvegarde SQLite copiée sur une seconde machine.
 
-> **État au 8 décembre 2026 : infrastructure prête, automatisation en cours.** Les VM existent et Ansible s'y connecte (voir [Prérequis des VM](#prérequis-des-vm)). Les **six rôles et les quatre playbooks sont des squelettes** : ils décrivent le comportement prévu mais n'exécutent encore aucune tâche. Chaque élément non réalisé est signalé « **NON IMPLÉMENTÉ** » ; les décisions de conception validées sont indiquées « **décision validée** ».
+> **État au 12 décembre 2026 : infrastructure prête, rôles et playbooks implémentés, à valider sur les VM.** Les VM existent et Ansible s'y connecte (voir [Prérequis des VM](#prérequis-des-vm)). Les **six rôles et les quatre playbooks sont implémentés** ; `ansible-lint` (profil production) et `--syntax-check` passent, mais **aucun déploiement réel** n'a encore été exécuté sur les VM (voir [Implémentation](#implémentation)). Les décisions de conception validées sont indiquées « **décision validée** ».
 
 ## Sommaire
 1. [Présentation, besoin et problématique](#1-présentation-besoin-et-problématique)
@@ -46,9 +46,9 @@ Déploiement **automatisé et sécurisé** de **NRclip** avec **Ansible** : deux
 | | Deux VM Ubuntu 24.04 (VirtualBox, mode pont, IP fixes) créées par image cloud + cloud-init (`vm/cloud-init/`) | ✅ fait |
 | | Inventaire avec les IP réelles, connexion Ansible par clé SSH vérifiée (`ansible all -m ping`) | ✅ fait |
 | | Documentation : ce README, un README par rôle (en français) | ✅ fait (cette branche) |
-| **Prévu, non réalisé** | Implémentation des tâches des 6 rôles (`common`, `docker`, `streamers`, `nrclip_app`, `reverse_proxy`, `backup`) | ⏳ **NON IMPLÉMENTÉ** |
-| | Playbooks `backup.yml`, `restore.yml`, `teardown.yml` (aujourd'hui `tasks: []`) et `deploy.yml` (liste les rôles) | ⏳ **NON IMPLÉMENTÉ** |
-| | Création du `vault.yml` chiffré réel, modèles Jinja2 (`.env`, nginx), certificat TLS | ⏳ non fait |
+| | Implémentation des tâches des 6 rôles (`common`, `docker`, `streamers`, `nrclip_app`, `reverse_proxy`, `backup`) | ✅ écrit (lint + syntax-check OK), à valider sur les VM |
+| | Playbooks `deploy.yml`, `backup.yml`, `restore.yml`, `teardown.yml`, modèles Jinja2 (`.env`, nginx, script de sauvegarde), certificat TLS auto-signé | ✅ écrit, à valider sur les VM |
+| **Prévu, non réalisé** | Création du `vault.yml` chiffré réel (secrets de Nathan) | ⏳ non fait |
 | | Tests, vérification d'idempotence (2ᵉ exécution à `changed=0`), démonstration | ⏳ non fait |
 | **Simplifications / évolutions abandonnées** | Pas de Docker Desktop, WSL2 pour Docker ni scripts PowerShell : remplacés par Linux + Ansible | décidé |
 | | Pas de *Tailscale serve* pour le HTTPS de l'application : remplacé par nginx. (Tailscale reste utilisé pour joindre les VM depuis le Mac, voir §3.) | décidé |
@@ -302,12 +302,12 @@ Testée le 8 décembre 2026 : VM éteintes, tâche lancée, les deux VM réponde
 
 | Rôle | Responsabilité | Variables principales | Dépend de | Hôtes | Statut |
 |---|---|---|---|---|---|
-| [`common`](roles/common/README.md) | socle des VM : paquets, fuseau, SSH durci, pare-feu UFW | `common_packages`, `common_ufw_extra_tcp_ports` | — | `all` | NON IMPLÉMENTÉ |
-| [`docker`](roles/docker/README.md) | Docker Engine + Compose (dépôt officiel), SDK Python | `docker_packages`, `docker_users` | `common` | `app` | NON IMPLÉMENTÉ |
-| [`streamers`](roles/streamers/README.md) | valide `streamers`, prépare la configuration d'un worker par streamer | `streamers`, `streamers_name_regex` | `docker` | `app` | NON IMPLÉMENTÉ |
-| [`nrclip_app`](roles/nrclip_app/README.md) | code, `.env`, réseau, volumes, conteneurs `nrclip-web` et `nrclip-worker-<name>` | `nrclip_app_repo_version`, `nrclip_app_*_memory`, fonctions activées | `docker`, `streamers` | `app` | NON IMPLÉMENTÉ |
-| [`reverse_proxy`](roles/reverse_proxy/README.md) | nginx `nrclip-nginx` : HTTPS → `nrclip-web:8000` | `reverse_proxy_server_name`, `reverse_proxy_tls_mode` | `nrclip_app` | `app` | NON IMPLÉMENTÉ |
-| [`backup`](roles/backup/README.md) | copie rsync des sauvegardes vers vm-backup, rétention, restauration | `backup_retention_days`, `backup_cron_hour`, `backup_remote_dir` | `common`, `nrclip_app` | `all` (selon le groupe) | NON IMPLÉMENTÉ |
+| [`common`](roles/common/README.md) | socle des VM : paquets, fuseau, SSH durci, pare-feu UFW | `common_packages`, `common_ufw_extra_tcp_ports` | — | `all` | implémenté (à valider) |
+| [`docker`](roles/docker/README.md) | Docker Engine + Compose (dépôt officiel), SDK Python | `docker_packages`, `docker_users` | `common` | `app` | implémenté (à valider) |
+| [`streamers`](roles/streamers/README.md) | valide `streamers`, prépare la configuration d'un worker par streamer | `streamers`, `streamers_name_regex` | `docker` | `app` | implémenté (à valider) |
+| [`nrclip_app`](roles/nrclip_app/README.md) | code, `.env`, réseau, volumes, conteneurs `nrclip-web` et `nrclip-worker-<name>` | `nrclip_app_repo_version`, `nrclip_app_*_memory`, fonctions activées | `docker`, `streamers` | `app` | implémenté (à valider) |
+| [`reverse_proxy`](roles/reverse_proxy/README.md) | nginx `nrclip-nginx` : HTTPS → `nrclip-web:8000` | `reverse_proxy_server_name`, `reverse_proxy_tls_mode` | `nrclip_app` | `app` | implémenté (à valider) |
+| [`backup`](roles/backup/README.md) | copie rsync des sauvegardes vers vm-backup, rétention, restauration | `backup_retention_days`, `backup_cron_hour`, `backup_remote_dir` | `common`, `nrclip_app` | `all` (selon le groupe) | implémenté (à valider) |
 
 **Pourquoi des rôles séparés ?** Chaque rôle a une seule responsabilité et un cycle de vie propre : `common` et `backup` concernent les deux machines, `docker` est une plateforme qui change rarement, `nrclip_app` change à chaque version de l'application, `streamers` est piloté par les données, `reverse_proxy` porte la sécurité réseau. On peut ainsi les relancer, les tester et les expliquer séparément.
 
@@ -316,9 +316,9 @@ Testée le 8 décembre 2026 : VM éteintes, tâche lancée, les deux VM réponde
 | Playbook | Rôle |
 |---|---|
 | `playbooks/deploy.yml` | déploiement complet (3 plays, voir ordre ci-dessous) |
-| `playbooks/backup.yml` | déclenche une copie de sauvegarde immédiate (NON IMPLÉMENTÉ) |
-| `playbooks/restore.yml` | restaure une sauvegarde choisie avec `-e restore_backup_file=<fichier>` (NON IMPLÉMENTÉ) |
-| `playbooks/teardown.yml` | supprime les ressources applicatives ; **les données sont conservées sauf `-e delete_data=true`** (NON IMPLÉMENTÉ) |
+| `playbooks/backup.yml` | déclenche une copie de sauvegarde immédiate |
+| `playbooks/restore.yml` | restaure une sauvegarde choisie avec `-e restore_backup_file=<fichier>` |
+| `playbooks/teardown.yml` | supprime les ressources applicatives ; **les données sont conservées sauf `-e delete_data=true`** |
 
 ### Ordre de déploiement (`playbooks/deploy.yml`)
 
@@ -333,7 +333,7 @@ Testée le 8 décembre 2026 : VM éteintes, tâche lancée, les deux VM réponde
 - `inventory/hosts.yml` : groupes `app` (`vm-app`, 192.168.1.200) et `backup` (`vm-backup`, 192.168.1.201), `ansible_user: nathan`, clé `~/.ssh/nrclip_ed25519`.
 - `inventory/group_vars/all/vars.yml` : variables communes non secrètes.
 - `inventory/group_vars/app.yml` : variables du groupe `app` (ports UFW 80 et 443).
-- `roles/<rôle>/defaults/main.yml` : valeurs par défaut de chaque rôle (propositions, pas encore utilisées par des tâches).
+- `roles/<rôle>/defaults/main.yml` : valeurs par défaut de chaque rôle.
 
 **Variables à modifier pour changer le comportement sans toucher aux tâches** :
 
@@ -372,13 +372,22 @@ Le **mot de passe du Vault n'est jamais versionné** (`.gitignore` exclut `.vaul
 
 ### Idempotence
 
-Principe : utiliser des **modules déclaratifs** (`apt`, `template`, `file`, `ufw`, `community.docker.*`, `cron`, `authorized_key`…) plutôt que `command`/`shell`, et, si une commande est inévitable, `creates:` / `changed_when:`. Les redémarrages passent par des *handlers* (déclenchés seulement si un fichier change). Vérification prévue : lancer `deploy.yml` **deux fois** ; la 2ᵉ exécution doit afficher `changed=0` pour toutes les machines (`--check --diff` permet de prévisualiser). *Cette vérification n'a pas encore pu être faite : les rôles ne sont pas implémentés.*
+Principe : utiliser des **modules déclaratifs** (`apt`, `template`, `file`, `ufw`, `community.docker.*`, `cron`, `authorized_key`…) plutôt que `command`/`shell`, et, si une commande est inévitable, `creates:` / `changed_when:`. Les redémarrages passent par des *handlers* (déclenchés seulement si un fichier change). Vérification prévue : lancer `deploy.yml` **deux fois** ; la 2ᵉ exécution doit afficher `changed=0` pour toutes les machines (`--check --diff` permet de prévisualiser). *Cette vérification reste à faire sur les VM (les rôles sont écrits mais n'ont pas encore été exécutés).*
 
 ---
 
+### Implémentation
+
+Les rôles suivent les décisions ci-dessus ; les points non évidents sont décrits dans le README de chaque rôle. En résumé :
+- conteneurs gérés par les modules `community.docker` (pas de `docker compose`), images `nrclip-web` / `nrclip-worker` taguées avec le commit Git déployé (reconstruites seulement quand le code change) ;
+- un worker `nrclip-worker-<name>` par streamer, avec son `monitored_channels.json` et `CHANNEL_NAMES` ; seul le premier worker garde la sauvegarde périodique de l'application ;
+- nginx monte son dossier de configuration en entier et teste la configuration (`nginx -t`) avant de la recharger ;
+- sauvegarde : clé SSH générée sur vm-app et autorisée sur vm-backup par `delegate_to`, clé d'hôte de vm-backup tirée des faits Ansible ;
+- `deploy.yml` porte un tag par rôle (`--tags docker`, `--tags nrclip_app`…).
+
 ## 5. Lancement
 
-> Les commandes de déploiement ci-dessous correspondent au comportement **prévu** ; seul le test de connexion fonctionne aujourd'hui.
+> Les commandes de déploiement ci-dessous sont implémentées mais **pas encore validées sur les VM** (seuls le test de connexion, `ansible-lint` et `--syntax-check` ont été exécutés).
 
 **Prérequis sur le nœud de contrôle (Mac)** : Ansible ≥ 2.15, Tailscale connecté (route vers `192.168.1.200` et `192.168.1.201` annoncée par le PC), clé `~/.ssh/nrclip_ed25519`, clés d'hôte des VM dans `known_hosts`. Le PC Windows doit être allumé (les VM démarrent avec lui). **Secours** : lancer les mêmes commandes depuis WSL2 sur le PC, sur le réseau local. Streamer de la démo : **Anyme**, login Twitch `anyme023` (vérifié : [twitch.tv/anyme023](https://www.twitch.tv/anyme023)), défini dans `streamers`.
 
@@ -452,7 +461,7 @@ ansible-playbook playbooks/teardown.yml --ask-vault-pass -e delete_data=true  # 
 - **Squelettes `ansible-galaxy` bruts** (métadonnées par défaut, documentation anglaise) → rôles documentés et `meta/main.yml` nettoyés.
 
 ### Limites identifiées
-- **Rôles non implémentés** : aujourd'hui seule l'infrastructure (VM, inventaire, connexion) est prête.
+- **Rôles non validés sur les VM** : les tâches sont écrites et passent `ansible-lint` / `--syntax-check`, mais le premier déploiement réel et la vérification `changed=0` au 2ᵉ passage restent à faire.
 - **Mémoire** : l'application d'origine réserve jusqu'à 18 Go (worker) + 6 Go (web) ; vm-app n'a que 8 Go. D'où le profil de démonstration (fonctions lourdes désactivées) et des limites réduites par conteneur, validées : web 2 Go / 1,5 CPU, worker 1,5 Go / 1 CPU. Chaque worker supplémentaire consomme de la mémoire.
 - **Un worker par streamer vs l'application** : l'application surveille normalement toutes les chaînes dans un seul worker et lit sa liste dans `/data/monitored_channels.json`. Avec plusieurs workers sur le même volume, il faut un fichier propre à chaque worker (monté par Ansible) ; l'édition de la liste depuis `/admin` ne sera plus répercutée sur les workers. Certaines tâches globales de l'application (sauvegarde quotidienne, surveillance des VOD) tournent dans **chaque** worker. **Décision** : la liste des streamers est gérée uniquement par la variable Ansible `streamers` (plus par `/admin`). Le comportement réel (fichier par worker, tâches globales dupliquées) reste à **vérifier lors de l'implémentation**.
 - **SQLite partagée** entre le web et plusieurs workers : un seul écrivain à la fois (mode WAL, délai d'attente de 5 s configuré par l'application) ; risque de verrouillage en charge.

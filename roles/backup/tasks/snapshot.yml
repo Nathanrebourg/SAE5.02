@@ -23,7 +23,7 @@
 
 - name: Déterminer le nom du fichier d'instantané (db_AAAAMMJJ_HHMMSS.sqlite3, UTC)
   ansible.builtin.set_fact:
-    backup_snapshot_file: "db_{{ ansible_facts['date_time']['iso8601_basic_short'] | replace('T', '_') }}.sqlite3"
+    backup_snapshot_file: "db_{{ now(utc=true, fmt='%Y%m%d_%H%M%S') }}.sqlite3"
 
 - name: Créer l'instantané de la base (sqlite3 .backup)
   ansible.builtin.command:

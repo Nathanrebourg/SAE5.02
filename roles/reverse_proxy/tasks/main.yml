@@ -53,6 +53,9 @@
     subject_alt_name:
       - "{{ reverse_proxy_san | trim }}"
   register: reverse_proxy_csr
+  # Module « _pipe » : rien n'est écrit sur le disque (la CSR est seulement passée à la tâche suivante),
+  # il se déclare pourtant toujours « changed ». Le vrai changement éventuel est porté par x509_certificate.
+  changed_when: false
   when: reverse_proxy_tls_mode == 'selfsigned'
 
 - name: Générer le certificat auto-signé

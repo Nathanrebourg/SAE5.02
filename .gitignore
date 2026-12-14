@@ -14,7 +14,7 @@ id_*
 *_ed25519
 keys/
 
-# Fichiers de secrets NON chiffrés (seul vault.yml chiffré et vault.example.yml sont versionnés)
+# Fichiers de secrets NON chiffrés (seul le modèle factice examples/vault.example.yml est versionné)
 *.dec
 *.decrypted
 *.clear.yml

@@ -46,10 +46,11 @@ Déploiement **automatisé et sécurisé** de **NRclip** avec **Ansible** : deux
 | | Deux VM Ubuntu 24.04 (VirtualBox, mode pont, IP fixes) créées par image cloud + cloud-init (`vm/cloud-init/`) | ✅ fait |
 | | Inventaire avec les IP réelles, connexion Ansible par clé SSH vérifiée (`ansible all -m ping`) | ✅ fait |
 | | Documentation : ce README, un README par rôle (en français) | ✅ fait (cette branche) |
-| | Implémentation des tâches des 6 rôles (`common`, `docker`, `streamers`, `nrclip_app`, `reverse_proxy`, `backup`) | ✅ écrit (lint + syntax-check OK), à valider sur les VM |
-| | Playbooks `deploy.yml`, `backup.yml`, `restore.yml`, `teardown.yml`, modèles Jinja2 (`.env`, nginx, script de sauvegarde), certificat TLS auto-signé | ✅ écrit, à valider sur les VM |
-| **Prévu, non réalisé** | Création du `vault.yml` chiffré réel (secrets de Nathan) | ⏳ non fait |
-| | Tests, vérification d'idempotence (2ᵉ exécution à `changed=0`), démonstration | ⏳ non fait |
+| | Implémentation des tâches des 6 rôles (`common`, `docker`, `streamers`, `nrclip_app`, `reverse_proxy`, `backup`) | ✅ fait, validé sur les VM (`ansible-lint` + `--syntax-check` OK) |
+| | Playbooks `deploy.yml`, `backup.yml`, `restore.yml`, `teardown.yml`, modèles Jinja2 (`.env`, nginx, script de sauvegarde), certificat TLS auto-signé | ✅ fait, validé sur les VM |
+| | `vault.yml` réel créé et chiffré (AES256) avec les 4 secrets attendus ; présent uniquement sur les nœuds de contrôle, jamais versionné (dépôt public) | ✅ fait |
+| | Tests sur les VM : déploiement complet, idempotence (2ᵉ exécution à `changed=0`), sauvegarde (`PRAGMA integrity_check` = ok), restauration, répétition de la démonstration depuis le Mac | ✅ fait (12-13 déc. 2026) |
+| **Prévu, non réalisé** | Démonstration devant le jury | ⏳ semaine du 14 déc. 2026 |
 | **Simplifications / évolutions abandonnées** | Pas de Docker Desktop, WSL2 pour Docker ni scripts PowerShell : remplacés par Linux + Ansible | décidé |
 | | Pas de *Tailscale serve* pour le HTTPS de l'application : remplacé par nginx. (Tailscale reste utilisé pour joindre les VM depuis le Mac, voir §3.) | décidé |
 | | Un conteneur worker **par streamer** (l'application d'origine a un seul worker pour toutes les chaînes) | décidé |
@@ -351,14 +352,14 @@ Testée le 8 décembre 2026 : VM éteintes, tâche lancée, les deux VM réponde
 
 ### Ansible Vault
 
-Le Vault protège les **trois secrets** de l'application :
+Le Vault protège les **trois secrets** de l'application, plus la clé de déploiement (voir plus bas) :
 
 | Secret | Pourquoi le protéger |
 |---|---|
 | `twitch_client_id`, `twitch_client_secret` | identifiants de l'application Twitch de Nathan : qui les possède peut appeler l'API Twitch en son nom |
 | `session_secret` | clé de signature des cookies de session : qui la possède peut forger une session valide, y compris administrateur |
 
-Le dépôt est **public** : sans chiffrement, ces valeurs seraient lisibles par tous. Elles sont dans `inventory/group_vars/all/vault.yml` (chiffré, chargé automatiquement par Ansible), à créer à partir du modèle factice `examples/vault.example.yml` :
+Le dépôt est **public** : sans chiffrement, ces valeurs seraient lisibles par tous. Elles sont dans `inventory/group_vars/all/vault.yml`, chiffré en AES256 et chargé automatiquement par Ansible. **Ce fichier est créé** sur les nœuds de contrôle (Mac, WSL) mais **n'est pas dans le dépôt** : même chiffré, il est exclu par `.gitignore` parce que le dépôt est public. Après un clone, il faut donc le recréer à partir du modèle factice `examples/vault.example.yml`, sinon la première tâche du rôle `nrclip_app` (« Vérifier que les secrets du Vault sont présents ») arrête volontairement le déploiement avec un message clair. Cette tâche vérifie que `twitch_client_id`, `twitch_client_secret`, `session_secret` et `nrclip_deploy_key` sont définis et non vides :
 
 ```bash
 cp examples/vault.example.yml inventory/group_vars/all/vault.yml
@@ -368,7 +369,7 @@ ansible-vault edit inventory/group_vars/all/vault.yml    # modifier
 ansible-vault view inventory/group_vars/all/vault.yml    # lire
 ```
 
-Le **mot de passe du Vault n'est jamais versionné** (`.gitignore` exclut `.vault_pass*`) : on le saisit avec `--ask-vault-pass` ou on le met dans un fichier local référencé par `vault_password_file` dans `ansible.cfg` (ligne commentée). Le modèle factice est volontairement **hors** de `group_vars/` pour qu'Ansible ne le charge jamais comme de vraies variables. Les tâches qui manipulent ces valeurs utiliseront `no_log: true`. Le Vault contient aussi **`nrclip_deploy_key`**, la clé de déploiement SSH **en lecture seule** qui permet à vm-app de cloner le dépôt privé de l'application `Nathanrebourg/highlyo` (décision validée).
+Le **mot de passe du Vault n'est jamais versionné** (`.gitignore` exclut `.vault_pass*`) : on le saisit avec `--ask-vault-pass` ou on le met dans un fichier local référencé par `vault_password_file` dans `ansible.cfg` (ligne commentée). Le modèle factice est volontairement **hors** de `group_vars/` pour qu'Ansible ne le charge jamais comme de vraies variables. Les tâches qui manipulent ces valeurs utilisent `no_log: true`. Le Vault contient aussi **`nrclip_deploy_key`**, la clé de déploiement SSH **en lecture seule** qui permet à vm-app de cloner le dépôt privé de l'application `Nathanrebourg/highlyo` (décision validée).
 
 ### Idempotence
 
@@ -398,7 +399,7 @@ ansible-galaxy collection install -r requirements.yml     # collections communit
 # 1. Connexion
 ansible all -m ping
 
-# 2. Secrets (une seule fois)
+# 2. Secrets (une seule fois après un clone : vault.yml n'est pas versionné)
 cp examples/vault.example.yml inventory/group_vars/all/vault.yml
 $EDITOR inventory/group_vars/all/vault.yml      # vraies valeurs
 ansible-vault encrypt inventory/group_vars/all/vault.yml
@@ -441,7 +442,7 @@ ansible-playbook playbooks/teardown.yml --ask-vault-pass -e delete_data=true  # 
 | **Certificat auto-signé (prévu)** | pas de nom de domaine public ; suffisant pour un réseau privé ; `server_name` = IP de vm-app (décision validée) |
 | **SQLite conservée** | choix de l'application, non modifié ; sauvegardes via l'API de sauvegarde en ligne de SQLite (copie cohérente, contrairement à une copie du fichier ouvert) |
 | **Sauvegarde : application + rsync/SSH** | on réutilise la sauvegarde quotidienne de l'application (rétention incluse) et on ajoute seulement le transfert hors machine ; rsync ne recopie que le nouveau |
-| **Ansible Vault** | secrets chiffrés dans un dépôt public ; modèle factice fourni dans `examples/` |
+| **Ansible Vault** | secrets chiffrés (AES256), `vault.yml` gardé hors du dépôt public ; modèle factice fourni dans `examples/` |
 | **Pare-feu UFW + SSH par clé** | surface minimale : 22, 80, 443 sur vm-app, 22 sur vm-backup (limite : voir plus bas pour Docker) |
 | **Nœud de contrôle : Mac via Tailscale** | le Mac est sur un autre réseau que les VM ; le PC Windows annonce les deux IP des VM (*subnet router*) : aucun port n'est ouvert vers Internet. WSL2 sur le PC reste le plan de secours sur le réseau local |
 | **Profil de démonstration** (fonctions lourdes désactivées) | l'application d'origine est dimensionnée pour un PC de 32 Go (limites 18 Go + 6 Go) ; vm-app n'a que 8 Go : on garde la détection des lives et la préparation des clips, et on coupe le reste |
@@ -490,7 +491,7 @@ inventory/
     app.yml                    # variables du groupe app (ports UFW)
     all/
       vars.yml                 # streamers, réseau Docker, rétention, delete_data
-      vault.yml                # secrets réels CHIFFRÉS (à créer, non fourni)
+      vault.yml                # secrets réels CHIFFRÉS (créé en local, ignoré par git)
 playbooks/                     # deploy, backup, restore, teardown
 roles/                         # common, docker, streamers, nrclip_app, reverse_proxy, backup
   <rôle>/{defaults,vars,tasks,handlers,meta,tests}/  +  README.md

@@ -6,7 +6,7 @@
 #   (remplacer les valeurs par les vraies)
 #   ansible-vault encrypt inventory/group_vars/all/vault.yml
 #
-# Seul le vault.yml CHIFFRÉ peut être versionné.
+# Le vault.yml réel n'est pas versionné (dépôt public, exclu par .gitignore).
 
 twitch_client_id: "exemple_client_id_factice"
 twitch_client_secret: "exemple_client_secret_factice"
